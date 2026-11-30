@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
 import { Student, EducationalStage, FeeMode } from '../types';
 import { 
@@ -14,13 +14,201 @@ import {
   UserMinus,
   RefreshCw,
   X,
-  Edit3
+  Edit3,
+  ChevronDown,
+  Check
 } from 'lucide-react';
 
 interface StudentsViewProps {
   onSelectStudent: (student: Student) => void;
   onPrintAdmissionSlip: (student: Student) => void;
 }
+
+// مكون قائمة منسدلة تدعم البحث الفوري (مناسب جداً للموبايل والكمبيوتر)
+export interface SearchableSelectOption {
+  value: string;
+  label: string;
+  subLabel?: string;
+  group?: string;
+}
+
+interface SearchableSelectProps {
+  options: SearchableSelectOption[];
+  value: string;
+  onChange: (value: string) => void;
+  placeholder?: string;
+  searchPlaceholder?: string;
+  emptyMessage?: string;
+  className?: string;
+  buttonClassName?: string;
+}
+
+export const SearchableSelect: React.FC<SearchableSelectProps> = ({
+  options,
+  value,
+  onChange,
+  placeholder = 'اختر من القائمة...',
+  searchPlaceholder = 'اكتب للبحث السريع...',
+  emptyMessage = 'لا توجد نتائج مطابقة للبحث',
+  className = '',
+  buttonClassName = ''
+}) => {
+  const [isOpen, setIsOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const containerRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  const selectedOption = useMemo(
+    () => options.find((opt) => opt.value === value),
+    [options, value]
+  );
+
+  // توحيد الحروف العربية لتسهيل البحث (أ، إ، آ -> ا / ة -> هـ / ي -> ى)
+  const normalizeArabic = (text: string) =>
+    text
+      .toLowerCase()
+      .replace(/[أإآ]/g, 'ا')
+      .replace(/ة/g, 'ه')
+      .replace(/ى/g, 'ي')
+      .trim();
+
+  const filteredOptions = useMemo(() => {
+    const q = normalizeArabic(query);
+    if (!q) return options;
+    return options.filter((opt) => {
+      const labelMatch = normalizeArabic(opt.label).includes(q);
+      const subMatch = opt.subLabel ? normalizeArabic(opt.subLabel).includes(q) : false;
+      const groupMatch = opt.group ? normalizeArabic(opt.group).includes(q) : false;
+      return labelMatch || subMatch || groupMatch;
+    });
+  }, [options, query]);
+
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+        setIsOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
+
+  useEffect(() => {
+    if (isOpen) {
+      setTimeout(() => {
+        inputRef.current?.focus();
+      }, 40);
+    } else {
+      setQuery('');
+    }
+  }, [isOpen]);
+
+  // تجميع العناصر حسب المجموعة إن وُجدت
+  const groupedItems = useMemo(() => {
+    const groupsMap = new Map<string, SearchableSelectOption[]>();
+    filteredOptions.forEach((opt) => {
+      const grp = opt.group || '';
+      if (!groupsMap.has(grp)) groupsMap.set(grp, []);
+      groupsMap.get(grp)!.push(opt);
+    });
+    return Array.from(groupsMap.entries());
+  }, [filteredOptions]);
+
+  return (
+    <div ref={containerRef} className={`relative ${className}`}>
+      <button
+        type="button"
+        onClick={() => setIsOpen((prev) => !prev)}
+        className={`w-full flex items-center justify-between gap-2 text-right transition cursor-pointer ${
+          buttonClassName ||
+          'px-3 py-2 text-xs rounded-lg border border-[#E8DCCF] bg-[#FBF8F5] font-bold text-[#4A2F18] hover:border-[#B9895B]'
+        }`}
+      >
+        <span className="truncate">
+          {selectedOption ? selectedOption.label : <span className="text-[#8C6D53] font-normal">{placeholder}</span>}
+        </span>
+        <ChevronDown className={`w-4 h-4 text-[#8C6D53] shrink-0 transition-transform ${isOpen ? 'rotate-180' : ''}`} />
+      </button>
+
+      {isOpen && (
+        <div className="absolute z-50 mt-1 w-full min-w-[230px] bg-white rounded-xl border border-[#D8C3AE] shadow-xl overflow-hidden">
+          {/* حقل البحث العلوي */}
+          <div className="p-2 bg-[#FBF8F5] border-b border-[#E8DCCF] flex items-center gap-1.5">
+            <Search className="w-3.5 h-3.5 text-[#8C6D53] shrink-0" />
+            <input
+              ref={inputRef}
+              type="text"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder={searchPlaceholder}
+              className="w-full text-xs bg-transparent focus:outline-hidden text-[#4A2F18] placeholder:text-[#8C6D53]"
+            />
+            {query && (
+              <button
+                type="button"
+                onClick={() => setQuery('')}
+                className="p-0.5 text-[#8C6D53] hover:text-[#4A2F18] cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+
+          {/* قائمة الخيارات */}
+          <div className="max-h-56 overflow-y-auto divide-y divide-[#F6EEE4]">
+            {filteredOptions.length === 0 ? (
+              <div className="py-5 px-3 text-center text-[11px] text-[#8C6D53]">
+                {emptyMessage}
+              </div>
+            ) : (
+              groupedItems.map(([groupName, items]) => (
+                <div key={groupName || 'default'}>
+                  {groupName && (
+                    <div className="px-3 py-1 bg-[#F6EEE4]/80 text-[10px] font-extrabold text-[#8C6D53] sticky top-0">
+                      {groupName}
+                    </div>
+                  )}
+                  {items.map((opt) => {
+                    const isSelected = opt.value === value;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        onClick={() => {
+                          onChange(opt.value);
+                          setIsOpen(false);
+                        }}
+                        className={`w-full px-3 py-2.5 text-right text-xs flex items-center justify-between gap-2 transition cursor-pointer ${
+                          isSelected
+                            ? 'bg-[#4A2F18] text-white font-bold'
+                            : 'text-[#4A2F18] hover:bg-[#FBF8F5]'
+                        }`}
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="truncate">{opt.label}</div>
+                          {opt.subLabel && (
+                            <div
+                              className={`text-[10px] truncate mt-0.5 ${
+                                isSelected ? 'text-[#D8C3AE]' : 'text-[#8C6D53]'
+                              }`}
+                            >
+                              {opt.subLabel}
+                            </div>
+                          )}
+                        </div>
+                        {isSelected && <Check className="w-4 h-4 shrink-0 text-[#D8C3AE]" />}
+                      </button>
+                    );
+                  })}
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
 
 // القائمة الموحدة للصفوف الدراسية وربط كل صف بمرحلته المالية تلقائياً
 export const GRADE_GROUPS: {
@@ -198,6 +386,67 @@ export const StudentsView: React.FC<StudentsViewProps> = ({ onSelectStudent, onP
   const [notes, setNotes] = useState('');
   const [agreementAccepted, setAgreementAccepted] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+
+  // خيارات الصفوف الدراسية للقائمة القابلة للبحث
+  const gradeOptions: SearchableSelectOption[] = useMemo(() => {
+    const list: SearchableSelectOption[] = [];
+    if (grade && !ALL_STANDARD_GRADES.includes(grade)) {
+      list.push({ value: grade, label: grade, group: 'صف مسجل سابقاً' });
+    }
+    GRADE_GROUPS.forEach((grp) => {
+      grp.grades.forEach((g) => {
+        list.push({
+          value: g,
+          label: g,
+          group: grp.groupLabel
+        });
+      });
+    });
+    return list;
+  }, [grade]);
+
+  // خيارات حلقات التحفيظ القابلة للبحث (تبحث باسم الحلقة أو اسم المعلم)
+  const tahfeezGroupOptions: SearchableSelectOption[] = useMemo(() => {
+    return groups
+      .filter((g) => g.departmentId === 'tahfeez' && (g.branchId === studentBranchId || !g.branchId))
+      .map((g) => {
+        const teacherName = teachers.find((t) => t.id === g.teacherId)?.fullName;
+        return {
+          value: g.id,
+          label: g.name,
+          subLabel: teacherName ? `المعلم: ${teacherName} • ${g.days.join('، ')}` : g.days.join('، ')
+        };
+      });
+  }, [groups, teachers, studentBranchId]);
+
+  // خيارات مجموعات لقاء الجمعة التربوي القابلة للبحث
+  const tarbawiGroupOptions: SearchableSelectOption[] = useMemo(() => {
+    return groups
+      .filter((g) => g.departmentId === 'tarbawi' && (g.branchId === studentBranchId || !g.branchId))
+      .map((g) => {
+        const teacherName = teachers.find((t) => t.id === g.teacherId)?.fullName;
+        return {
+          value: g.id,
+          label: g.name,
+          subLabel: teacherName ? `المعلم: ${teacherName} • ${g.days.join('، ')}` : g.days.join('، ')
+        };
+      });
+  }, [groups, teachers, studentBranchId]);
+
+  // خيارات فلتر الحلقات في الشريط العلوي
+  const filterGroupOptions: SearchableSelectOption[] = useMemo(() => {
+    const list: SearchableSelectOption[] = [{ value: 'all', label: 'جميع الحلقات' }];
+    groups.forEach((g) => {
+      const teacherName = teachers.find((t) => t.id === g.teacherId)?.fullName;
+      list.push({
+        value: g.id,
+        label: g.name,
+        subLabel: teacherName ? `المعلم: ${teacherName}` : undefined,
+        group: g.departmentId === 'tahfeez' ? 'حلقات التحفيظ' : 'لقاء الجمعة التربوي'
+      });
+    });
+    return list;
+  }, [groups, teachers]);
 
   // دالة التعامل مع كتابة الرقم القومي
   const handleNationalIdChange = (val: string) => {
@@ -563,16 +812,14 @@ export const StudentsView: React.FC<StudentsViewProps> = ({ onSelectStudent, onP
         </div>
 
         <div>
-          <select
+          <SearchableSelect
+            options={filterGroupOptions}
             value={groupFilter}
-            onChange={(e) => setGroupFilter(e.target.value)}
-            className="w-full py-1.5 px-2.5 text-xs rounded-lg border border-[#E8DCCF] focus:outline-hidden bg-[#FBF8F5] text-[#4A2F18] font-medium"
-          >
-            <option value="all">جميع الحلقات</option>
-            {groups.map(g => (
-              <option key={g.id} value={g.id}>{g.name}</option>
-            ))}
-          </select>
+            onChange={setGroupFilter}
+            placeholder="جميع الحلقات"
+            searchPlaceholder="ابحث باسم الحلقة أو المعلم..."
+            buttonClassName="w-full py-1.5 px-2.5 text-xs rounded-lg border border-[#E8DCCF] bg-[#FBF8F5] text-[#4A2F18] font-medium"
+          />
         </div>
 
         <div>
@@ -722,30 +969,19 @@ export const StudentsView: React.FC<StudentsViewProps> = ({ onSelectStudent, onP
                 </div>
               </div>
 
-              {/* المرحلة الدراسية والصف الدراسي (قائمة منسدلة موحدة) */}
+              {/* المرحلة الدراسية والصف الدراسي (قائمة منسدلة قابلة للبحث السريع) */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-bold text-[#4A2F18] mb-1">
-                    الصف الدراسي <span className="text-red-600">*</span>
+                    الصف الدراسي (بحث سريع) <span className="text-red-600">*</span>
                   </label>
-                  <select
+                  <SearchableSelect
+                    options={gradeOptions}
                     value={grade}
-                    onChange={(e) => handleGradeChange(e.target.value)}
-                    className="w-full px-3 py-2 text-xs rounded-lg border border-[#E8DCCF] bg-[#FBF8F5] font-bold text-[#4A2F18] cursor-pointer"
-                  >
-                    {grade && !ALL_STANDARD_GRADES.includes(grade) && (
-                      <option value={grade}>{grade}</option>
-                    )}
-                    {GRADE_GROUPS.map((grp) => (
-                      <optgroup key={grp.groupLabel} label={grp.groupLabel}>
-                        {grp.grades.map((g) => (
-                          <option key={g} value={g}>
-                            {g}
-                          </option>
-                        ))}
-                      </optgroup>
-                    ))}
-                  </select>
+                    onChange={handleGradeChange}
+                    placeholder="اختر الصف الدراسي..."
+                    searchPlaceholder="اكتب الصف (مثل: الرابع، إعدادي، حضانة)..."
+                  />
                 </div>
 
                 <div>
@@ -767,20 +1003,20 @@ export const StudentsView: React.FC<StudentsViewProps> = ({ onSelectStudent, onP
               <div className="p-3.5 bg-[#F6EEE4] rounded-xl border border-[#E8DCCF] space-y-3">
                 <div className="text-xs font-extrabold text-[#4A2F18] flex items-center justify-between">
                   <span>توزيع القسمين الأساسيين (مجموعة لكل قسم)</span>
-                  <span className="text-[11px] text-[#8C6D53]">المعلم والميعاد يملآن تلقائياً</span>
+                  <span className="text-[11px] text-[#8C6D53]">ابحث باسم الحلقة أو المعلم</span>
                 </div>
 
                 <div className="bg-white p-2.5 rounded-lg border border-[#E8DCCF]">
                   <label className="block text-xs font-bold text-[#4A2F18] mb-1">مجموعة قسم التحفيظ القرآني</label>
-                  <select
+                  <SearchableSelect
+                    options={tahfeezGroupOptions}
                     value={tahfeezGroupId}
-                    onChange={(e) => setTahfeezGroupId(e.target.value)}
-                    className="w-full px-2.5 py-1.5 text-xs rounded-md border border-[#E8DCCF] mb-1.5"
-                  >
-                    {groups.filter(g => g.departmentId === 'tahfeez' && (g.branchId === studentBranchId || !g.branchId)).map(g => (
-                      <option key={g.id} value={g.id}>{g.name}</option>
-                    ))}
-                  </select>
+                    onChange={setTahfeezGroupId}
+                    placeholder="اختر حلقة التحفيظ..."
+                    searchPlaceholder="ابحث باسم الحلقة أو الشيخ..."
+                    className="mb-1.5"
+                    buttonClassName="w-full px-2.5 py-1.5 text-xs rounded-md border border-[#E8DCCF] bg-white font-bold text-[#4A2F18]"
+                  />
                   <div className="text-[11px] text-[#8C6D53] flex items-center justify-between">
                     <span>المعلم: <strong className="text-[#4A2F18]">{selectedTahfeezTeacher?.fullName || 'غير محدد'}</strong></span>
                     <span>الميعاد: <strong className="text-[#4A2F18]">{selectedTahfeezGroup?.days.join('، ')} ({selectedTahfeezGroup?.startTime} - {selectedTahfeezGroup?.endTime})</strong></span>
@@ -789,15 +1025,15 @@ export const StudentsView: React.FC<StudentsViewProps> = ({ onSelectStudent, onP
 
                 <div className="bg-white p-2.5 rounded-lg border border-[#E8DCCF]">
                   <label className="block text-xs font-bold text-[#4A2F18] mb-1">مجموعة لقاء الجمعة (التربوي)</label>
-                  <select
+                  <SearchableSelect
+                    options={tarbawiGroupOptions}
                     value={tarbawiGroupId}
-                    onChange={(e) => setTarbawiGroupId(e.target.value)}
-                    className="w-full px-2.5 py-1.5 text-xs rounded-md border border-[#E8DCCF] mb-1.5"
-                  >
-                    {groups.filter(g => g.departmentId === 'tarbawi' && (g.branchId === studentBranchId || !g.branchId)).map(g => (
-                      <option key={g.id} value={g.id}>{g.name}</option>
-                    ))}
-                  </select>
+                    onChange={setTarbawiGroupId}
+                    placeholder="اختر مجموعة اللقاء التربوي..."
+                    searchPlaceholder="ابحث باسم المجموعة أو المعلم..."
+                    className="mb-1.5"
+                    buttonClassName="w-full px-2.5 py-1.5 text-xs rounded-md border border-[#E8DCCF] bg-white font-bold text-[#4A2F18]"
+                  />
                   <div className="text-[11px] text-[#8C6D53] flex items-center justify-between">
                     <span>المعلم: <strong className="text-[#4A2F18]">{selectedTarbawiTeacher?.fullName || 'غير محدد'}</strong></span>
                     <span>الميعاد: <strong className="text-[#4A2F18]">{selectedTarbawiGroup?.days.join('، ')} ({selectedTarbawiGroup?.startTime} - {selectedTarbawiGroup?.endTime})</strong></span>
