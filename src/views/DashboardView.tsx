@@ -4,26 +4,15 @@ import {
   Users, 
   UserCheck, 
   DollarSign, 
-  AlertCircle, 
   BookOpen, 
   ShieldAlert, 
-  UserX,
-  TrendingUp,
   Printer,
   Building2,
   BarChart3,
-  CheckCircle2,
   ArrowUpRight,
   Calendar,
-  Filter,
-  PieChart,
   Layers,
-  Sparkles,
-  ShoppingBag,
-  Award,
-  ChevronLeft,
-  Clock,
-  Info
+  Sparkles
 } from 'lucide-react';
 
 interface DashboardViewProps {
@@ -31,7 +20,15 @@ interface DashboardViewProps {
   onOpenGateReport: () => void;
 }
 
-export type TimePeriod = 'this_week' | 'this_month' | 'last_month' | 'term' | 'year';
+export type TimePeriod = 'this_week' | 'this_month' | 'last_month' | 'last_3_months' | 'this_year' | 'custom';
+
+// دالة مساعدة لتنسيق التاريخ بصيغة YYYY-MM-DD حسب التوقيت المحلي
+const toLocalDateStr = (d: Date) => {
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+};
 
 export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpenGateReport }) => {
   const { 
@@ -39,16 +36,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
     teachers, 
     groups, 
     studentAttendance, 
-    teacherAttendance,
     dues, 
-    payments, 
     sales, 
-    disciplineCases, 
     branches,
     selectedBranchId, 
     setSelectedBranchId,
     checkStudentBan,
-    getStudentAbsenceCountThisMonth,
     settings 
   } = useApp();
 
@@ -57,24 +50,97 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
   const [timePeriod, setTimePeriod] = useState<TimePeriod>('this_month');
   const [hoveredBranchId, setHoveredBranchId] = useState<string | null>(null);
 
-  // Time period multiplier / mock simulation for realistic historical periods
-  const periodMultiplier = useMemo(() => {
-    switch (timePeriod) {
-      case 'this_week': return 0.25;
-      case 'this_month': return 1.0;
-      case 'last_month': return 0.95;
-      case 'term': return 3.2;
-      case 'year': return 8.5;
-      default: return 1.0;
-    }
-  }, [timePeriod]);
+  // تواريخ الفترة المخصصة (من - إلى)
+  const today = useMemo(() => new Date(), []);
+  const [customStartDate, setCustomStartDate] = useState<string>(() => {
+    const firstDay = new Date(today.getFullYear(), today.getMonth(), 1);
+    return toLocalDateStr(firstDay);
+  });
+  const [customEndDate, setCustomEndDate] = useState<string>(() => toLocalDateStr(today));
 
-  const periodLabels: Record<TimePeriod, string> = {
-    this_week: 'هذا الأسبوع الحالي',
-    this_month: 'الشهر الحالي (أكتوبر 2026)',
-    last_month: 'الشهر السابق (سبتمبر 2026)',
-    term: 'الفصل الدراسي الأول 1448 هـ',
-    year: 'العام الدراسي كامل (2026-2027)'
+  // توليد أسماء الشهور والسنوات تلقائياً من تاريخ الجهاز الحالي
+  const dynamicLabels = useMemo(() => {
+    const currentMonthName = new Intl.DateTimeFormat('ar-EG', { month: 'long', year: 'numeric' }).format(today);
+    const prevMonthDate = new Date(today.getFullYear(), today.getMonth() - 1, 1);
+    const prevMonthName = new Intl.DateTimeFormat('ar-EG', { month: 'long', year: 'numeric' }).format(prevMonthDate);
+    const currentYear = today.getFullYear();
+
+    return {
+      this_week: 'هذا الأسبوع الحالي',
+      this_month: `هذا الشهر (${currentMonthName})`,
+      last_month: `الشهر السابق (${prevMonthName})`,
+      last_3_months: 'آخر 3 شهور',
+      this_year: `العام الحالي (${currentYear})`,
+      custom: `فترة مخصصة (${customStartDate} إلى ${customEndDate})`
+    } as Record<TimePeriod, string>;
+  }, [today, customStartDate, customEndDate]);
+
+  // حساب نطاق التاريخ الفعلي (من - إلى) للفلترة الحقيقية
+  const dateRange = useMemo(() => {
+    const now = new Date();
+    let start = new Date(now);
+    let end = new Date(now);
+
+    switch (timePeriod) {
+      case 'this_week': {
+        // بداية الأسبوع (السبت)
+        const dayOfWeek = now.getDay(); // 0=الأحد, 6=السبت
+        const diffToSaturday = dayOfWeek === 6 ? 0 : dayOfWeek + 1;
+        start.setDate(now.getDate() - diffToSaturday);
+        break;
+      }
+      case 'this_month': {
+        start = new Date(now.getFullYear(), now.getMonth(), 1);
+        end = new Date(now.getFullYear(), now.getMonth() + 1, 0);
+        break;
+      }
+      case 'last_month': {
+        start = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+        end = new Date(now.getFullYear(), now.getMonth(), 0);
+        break;
+      }
+      case 'last_3_months': {
+        start = new Date(now.getFullYear(), now.getMonth() - 2, 1);
+        end = new Date(now.getFullYear(), now.getMonth() + 1, 0);
+        break;
+      }
+      case 'this_year': {
+        start = new Date(now.getFullYear(), 0, 1);
+        end = new Date(now.getFullYear(), 11, 31);
+        break;
+      }
+      case 'custom': {
+        return {
+          startStr: customStartDate || '2000-01-01',
+          endStr: customEndDate || '2099-12-31',
+          startMonth: (customStartDate || '2000-01').slice(0, 7),
+          endMonth: (customEndDate || '2099-12').slice(0, 7)
+        };
+      }
+    }
+
+    const startStr = toLocalDateStr(start);
+    const endStr = toLocalDateStr(end);
+    return {
+      startStr,
+      endStr,
+      startMonth: startStr.slice(0, 7),
+      endMonth: endStr.slice(0, 7)
+    };
+  }, [timePeriod, customStartDate, customEndDate]);
+
+  // دالة فحص وقوع تاريخ (YYYY-MM-DD) داخل الفترة المختارة
+  const isDateInRange = (dateStr?: string) => {
+    if (!dateStr) return false;
+    const cleanDate = dateStr.slice(0, 10);
+    return cleanDate >= dateRange.startStr && cleanDate <= dateRange.endStr;
+  };
+
+  // دالة فحص وقوع شهر المستحقات (YYYY-MM) داخل الفترة المختارة
+  const isMonthInRange = (monthStr?: string) => {
+    if (!monthStr) return false;
+    const cleanMonth = monthStr.slice(0, 7);
+    return cleanMonth >= dateRange.startMonth && cleanMonth <= dateRange.endMonth;
   };
 
   // Filter entities by branch
@@ -96,48 +162,47 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
       : groups.filter(g => g.branchId === selectedBranchId);
   }, [groups, selectedBranchId]);
 
-  const branchDues = useMemo(() => {
-    return selectedBranchId === 'all' 
-      ? dues 
-      : dues.filter(d => d.branchId === selectedBranchId);
-  }, [dues, selectedBranchId]);
+  // فلترة المستحقات والمبيعات والحضور بالفرع + الفترة الزمنية الحقيقية
+  const filteredDues = useMemo(() => {
+    return dues.filter(d => 
+      (selectedBranchId === 'all' || d.branchId === selectedBranchId) &&
+      isMonthInRange(d.month)
+    );
+  }, [dues, selectedBranchId, dateRange]);
 
-  const branchSales = useMemo(() => {
-    return selectedBranchId === 'all' 
-      ? sales 
-      : sales.filter(s => s.branchId === selectedBranchId);
-  }, [sales, selectedBranchId]);
+  const filteredSales = useMemo(() => {
+    return sales.filter(s => 
+      (selectedBranchId === 'all' || s.branchId === selectedBranchId) &&
+      isDateInRange(s.date)
+    );
+  }, [sales, selectedBranchId, dateRange]);
 
-  const branchAttendance = useMemo(() => {
-    return selectedBranchId === 'all'
-      ? studentAttendance
-      : studentAttendance.filter(a => a.branchId === selectedBranchId);
-  }, [studentAttendance, selectedBranchId]);
+  const filteredAttendance = useMemo(() => {
+    return studentAttendance.filter(a => 
+      (selectedBranchId === 'all' || a.branchId === selectedBranchId) &&
+      isDateInRange(a.date)
+    );
+  }, [studentAttendance, selectedBranchId, dateRange]);
 
   // Active branch object
   const activeBranchObj = branches.find(b => b.id === selectedBranchId);
 
-  // Attendance Statistics
-  const totalAttRecords = branchAttendance.length || 1;
-  const presentCount = branchAttendance.filter(a => a.status === 'present').length;
-  const excusedCount = branchAttendance.filter(a => a.status === 'excused').length;
-  const absentCount = branchAttendance.filter(a => a.status === 'absent').length;
+  // Attendance Statistics (حقيقية للفترة المختارة)
+  const totalAttRecords = filteredAttendance.length;
+  const presentCount = filteredAttendance.filter(a => a.status === 'present').length;
+  const excusedCount = filteredAttendance.filter(a => a.status === 'excused').length;
+  const absentCount = filteredAttendance.filter(a => a.status === 'absent').length;
 
-  const presentRate = Math.round((presentCount / totalAttRecords) * 100);
-  const excusedRate = Math.round((excusedCount / totalAttRecords) * 100);
-  const absentRate = Math.max(0, 100 - presentRate - excusedRate);
+  const presentRate = totalAttRecords > 0 ? Math.round((presentCount / totalAttRecords) * 100) : 0;
+  const excusedRate = totalAttRecords > 0 ? Math.round((excusedCount / totalAttRecords) * 100) : 0;
+  const absentRate = totalAttRecords > 0 ? Math.max(0, 100 - presentRate - excusedRate) : 0;
 
-  // Financial calculations adjusted for selected period
-  const baseCollected = branchDues.reduce((sum, d) => sum + d.paidAmount, 0);
-  const baseDue = branchDues.reduce((sum, d) => sum + d.amount, 0);
-  const baseSales = branchSales.reduce((sum, s) => sum + s.total, 0);
-  const baseDiscounts = branchDues.reduce((sum, d) => sum + (d.orphanDiscount + d.siblingDiscount), 0);
-
-  const totalCollected = Math.round(baseCollected * periodMultiplier);
-  const totalDue = Math.round(baseDue * periodMultiplier);
+  // Financial calculations (حقيقية للفترة المختارة)
+  const totalCollected = filteredDues.reduce((sum, d) => sum + d.paidAmount, 0);
+  const totalDue = filteredDues.reduce((sum, d) => sum + d.amount, 0);
   const totalArrears = Math.max(0, totalDue - totalCollected);
-  const totalSalesRevenue = Math.round(baseSales * periodMultiplier);
-  const totalDiscountsGiven = Math.round(baseDiscounts * periodMultiplier);
+  const totalSalesRevenue = filteredSales.reduce((sum, s) => sum + s.total, 0);
+  const totalDiscountsGiven = filteredDues.reduce((sum, d) => sum + (d.orphanDiscount + d.siblingDiscount), 0);
   const collectionPercentage = totalDue > 0 ? Math.round((totalCollected / totalDue) * 100) : 100;
 
   // Discipline and Bans
@@ -146,9 +211,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
   const activeStudents = branchStudents.filter(s => s.status === 'active');
 
   // Stage distribution
-  const primaryStudents = branchStudents.filter(s => s.stage === 'primary').length;
+  const primaryStudents = branchStudents.filter(s => s.stage === 'primary' || s.stage === 'kg').length;
   const prepStudents = branchStudents.filter(s => s.stage === 'prep').length;
-  const secondaryStudents = branchStudents.filter(s => s.stage === 'secondary_up').length;
+  const secondaryStudents = branchStudents.filter(s => s.stage === 'secondary' || s.stage === 'secondary_up' || s.stage === 'university').length;
 
   // Department distribution
   const tahfeezCount = branchStudents.filter(s => s.tahfeezGroupId).length;
@@ -160,20 +225,20 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
       const bStudents = students.filter(s => s.branchId === b.id);
       const bTeachers = teachers.filter(t => t.branchId === b.id);
       const bGroups = groups.filter(g => g.branchId === b.id);
-      const bDues = dues.filter(d => d.branchId === b.id);
+      const bDues = dues.filter(d => d.branchId === b.id && isMonthInRange(d.month));
       const bBanned = bStudents.filter(s => checkStudentBan(s.id).isBanned);
       
-      const bCollected = Math.round(bDues.reduce((sum, d) => sum + d.paidAmount, 0) * periodMultiplier);
-      const bTotalDue = Math.round(bDues.reduce((sum, d) => sum + d.amount, 0) * periodMultiplier);
+      const bCollected = bDues.reduce((sum, d) => sum + d.paidAmount, 0);
+      const bTotalDue = bDues.reduce((sum, d) => sum + d.amount, 0);
       const bArrears = Math.max(0, bTotalDue - bCollected);
       const bCollectionRate = bTotalDue > 0 ? Math.round((bCollected / bTotalDue) * 100) : 100;
 
       const bCapacity = b.capacity || 100;
       const bOccupancy = Math.min(100, Math.round((bStudents.length / bCapacity) * 100));
 
-      const bAttRecords = studentAttendance.filter(a => a.branchId === b.id);
+      const bAttRecords = studentAttendance.filter(a => a.branchId === b.id && isDateInRange(a.date));
       const bPresentCount = bAttRecords.filter(a => a.status === 'present').length;
-      const bAttRate = bAttRecords.length > 0 ? Math.round((bPresentCount / bAttRecords.length) * 100) : 92;
+      const bAttRate = bAttRecords.length > 0 ? Math.round((bPresentCount / bAttRecords.length) * 100) : 0;
 
       return {
         branch: b,
@@ -190,18 +255,38 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
         attendanceRate: bAttRate
       };
     });
-  }, [branches, students, teachers, groups, dues, studentAttendance, checkStudentBan, periodMultiplier]);
+  }, [branches, students, teachers, groups, dues, studentAttendance, checkStudentBan, dateRange]);
 
-  // Days of Week Attendance Trend for the active scope
-  const weeklyTrendData = [
-    { day: 'السبت', label: 'حلقة 1', rate: 94, total: 42, present: 39 },
-    { day: 'الأحد', label: 'حلقة 2', rate: 91, total: 38, present: 35 },
-    { day: 'الاثنين', label: 'حلقة 3', rate: 89, total: 45, present: 40 },
-    { day: 'الثلاثاء', label: 'حلقة 4', rate: 93, total: 40, present: 37 },
-    { day: 'الأربعاء', label: 'حلقة 5', rate: 96, total: 44, present: 42 },
-    { day: 'الخميس', label: 'مراجعة', rate: 88, total: 35, present: 31 },
-    { day: 'الجمعة', label: 'التربوي', rate: 97, total: 50, present: 48 },
-  ];
+  // حساب معدل الحضور الحقيقي لأيام الأسبوع من السجلات المفلترة
+  const weeklyTrendData = useMemo(() => {
+    const daysConfig = [
+      { dayIndex: 6, day: 'السبت', label: 'تحفيظ' },
+      { dayIndex: 0, day: 'الأحد', label: 'تحفيظ' },
+      { dayIndex: 1, day: 'الاثنين', label: 'تحفيظ' },
+      { dayIndex: 2, day: 'الثلاثاء', label: 'تحفيظ' },
+      { dayIndex: 3, day: 'الأربعاء', label: 'تحفيظ' },
+      { dayIndex: 4, day: 'الخميس', label: 'تحفيظ' },
+      { dayIndex: 5, day: 'الجمعة', label: 'التربوي' },
+    ];
+
+    return daysConfig.map(d => {
+      const dayRecords = filteredAttendance.filter(a => {
+        if (!a.date) return false;
+        const parsed = new Date(a.date);
+        return !isNaN(parsed.getTime()) && parsed.getDay() === d.dayIndex;
+      });
+      const total = dayRecords.length;
+      const present = dayRecords.filter(a => a.status === 'present').length;
+      const rate = total > 0 ? Math.round((present / total) * 100) : 0;
+      return {
+        day: d.day,
+        label: d.label,
+        rate,
+        total,
+        present
+      };
+    });
+  }, [filteredAttendance]);
 
   return (
     <div className="space-y-6">
@@ -217,7 +302,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
           <p className="text-xs text-[#E8DCCF]/90 mt-1">
             {selectedBranchId === 'all' 
               ? 'إحصائيات مجمعة وشاملة لكافة فروع المدرسة' 
-              : `تحليلات تفصيلية للفرع المختار: ${activeBranchObj?.name} — ${activeBranchObj?.city || 'الشرقية'}`}
+              : `تحليلات تفصيلية للفرع المختار: ${activeBranchObj?.name} — ${activeBranchObj?.city || 'المنيا'}`}
           </p>
         </div>
 
@@ -279,29 +364,52 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
             ))}
           </div>
 
-          {/* Time Period Selector */}
-          <div className="flex items-center gap-2 bg-[#F6EEE4] px-3 py-1.5 rounded-xl border border-[#E8DCCF] text-xs">
-            <Calendar className="w-4 h-4 text-[#8C6D53]" />
-            <span className="font-bold text-[#4A2F18] whitespace-nowrap">الفترة الزمنية:</span>
-            <select
-              value={timePeriod}
-              onChange={(e) => setTimePeriod(e.target.value as TimePeriod)}
-              className="bg-transparent text-[#4A2F18] font-bold focus:outline-hidden cursor-pointer"
-            >
-              <option value="this_week">هذا الأسبوع الحالي</option>
-              <option value="this_month">هذا الشهر (أكتوبر 2026)</option>
-              <option value="last_month">الشهر السابق (سبتمبر 2026)</option>
-              <option value="term">الفصل الدراسي الأول كامل</option>
-              <option value="year">العام الدراسي كامل (2026-2027)</option>
-            </select>
+          {/* Flexible Time Period Selector */}
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center gap-2 bg-[#F6EEE4] px-3 py-1.5 rounded-xl border border-[#E8DCCF] text-xs">
+              <Calendar className="w-4 h-4 text-[#8C6D53]" />
+              <span className="font-bold text-[#4A2F18] whitespace-nowrap">الفترة الزمنية:</span>
+              <select
+                value={timePeriod}
+                onChange={(e) => setTimePeriod(e.target.value as TimePeriod)}
+                className="bg-transparent text-[#4A2F18] font-bold focus:outline-hidden cursor-pointer"
+              >
+                <option value="this_week">{dynamicLabels.this_week}</option>
+                <option value="this_month">{dynamicLabels.this_month}</option>
+                <option value="last_month">{dynamicLabels.last_month}</option>
+                <option value="last_3_months">{dynamicLabels.last_3_months}</option>
+                <option value="this_year">{dynamicLabels.this_year}</option>
+                <option value="custom">فترة مخصصة (من - إلى)</option>
+              </select>
+            </div>
+
+            {/* حقول اختيار التاريخ المخصص تظهر عند اختيار "فترة مخصصة" */}
+            {timePeriod === 'custom' && (
+              <div className="flex items-center gap-2 bg-[#FDFBF9] px-3 py-1 rounded-xl border border-[#B9895B] text-xs">
+                <span className="text-[#8C6D53] font-bold">من:</span>
+                <input
+                  type="date"
+                  value={customStartDate}
+                  onChange={(e) => setCustomStartDate(e.target.value)}
+                  className="bg-transparent text-[#4A2F18] font-bold focus:outline-hidden cursor-pointer"
+                />
+                <span className="text-[#8C6D53] font-bold">إلى:</span>
+                <input
+                  type="date"
+                  value={customEndDate}
+                  onChange={(e) => setCustomEndDate(e.target.value)}
+                  className="bg-transparent text-[#4A2F18] font-bold focus:outline-hidden cursor-pointer"
+                />
+              </div>
+            )}
           </div>
 
         </div>
 
         {/* Row 2: View Mode Tabs */}
-        <div className="flex items-center justify-between border-t border-[#E8DCCF] pt-3 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#E8DCCF] pt-3 text-xs">
           <div className="text-[11px] text-[#8C6D53]">
-            الفترة المختارة: <strong className="text-[#4A2F18]">{periodLabels[timePeriod]}</strong> • 
+            الفترة المختارة: <strong className="text-[#4A2F18]">{dynamicLabels[timePeriod]}</strong> • 
             النطاق: <strong className="text-[#4A2F18]">{selectedBranchId === 'all' ? 'جميع الفروع' : activeBranchObj?.name}</strong>
           </div>
 
@@ -340,7 +448,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
 
       </div>
 
-      {/* KPI Cards Strip (Visible across modes) */}
+      {/* KPI Cards Strip */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
         
         {/* Total Students */}
@@ -372,7 +480,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
           </div>
           <div className="mt-3 flex items-baseline gap-2">
             <span className="text-2xl font-black text-emerald-700 tabular-nums">{presentRate}%</span>
-            <span className="text-[11px] text-[#8C6D53]">متوسط الحضور</span>
+            <span className="text-[11px] text-[#8C6D53]">({totalAttRecords} سجل)</span>
           </div>
           <div className="mt-1 text-[11px] text-[#8C6D53] flex items-center gap-1">
             <span className="text-amber-700 font-semibold">{excusedRate}% بعذر</span>
@@ -417,32 +525,28 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
 
       </div>
 
-      {/* ========================================================================= */}
-      {/* MODE 1: INTERACTIVE CHARTS & VISUAL ANALYTICS                             */}
-      {/* ========================================================================= */}
+      {/* MODE 1: INTERACTIVE CHARTS & VISUAL ANALYTICS */}
       {viewMode === 'analytics' && (
         <div className="space-y-6">
           
-          {/* Top Charts Grid: Attendance Analytics & Financial Collection Stream */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             
-            {/* Chart 1: Interactive Attendance Breakdown & Days of Week */}
+            {/* Chart 1: Attendance Breakdown */}
             <div className="bg-[#FFFFFF] p-5 rounded-2xl border border-[#E8DCCF] shadow-2xs flex flex-col justify-between space-y-4">
               <div>
                 <div className="flex items-center justify-between">
                   <div>
                     <h3 className="text-sm font-bold text-[#4A2F18] flex items-center gap-2">
                       <UserCheck className="w-4 h-4 text-emerald-700" />
-                      <span>تحليل نسب الحضور والغياب الأسبوعي</span>
+                      <span>تحليل نسب الحضور والغياب</span>
                     </h3>
-                    <p className="text-[11px] text-[#8C6D53]">معدل الالتزام وتوزيع الأيام بحسب حلقات التحفيظ ولقاء الجمعة</p>
+                    <p className="text-[11px] text-[#8C6D53]">معدل الالتزام وتوزيع الأيام بحسب السجلات المسجلة في الفترة</p>
                   </div>
                   <span className="text-xs font-black text-emerald-800 bg-emerald-50 px-2.5 py-1 rounded-lg">
                     {presentRate}% حضور كلي
                   </span>
                 </div>
 
-                {/* Donut Segment Bar */}
                 <div className="mt-4 space-y-2">
                   <div className="h-3 w-full bg-gray-100 rounded-full overflow-hidden flex shadow-inner">
                     <div style={{ width: `${presentRate}%` }} className="bg-emerald-600 h-full transition-all duration-700" title={`حاضر: ${presentRate}%`} />
@@ -469,7 +573,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
 
               {/* Days of Week Vertical Bar Chart */}
               <div className="pt-4 border-t border-[#E8DCCF]">
-                <span className="text-[11px] font-bold text-[#4A2F18] block mb-2">معدل الحضور اليومي للأسبوع:</span>
+                <span className="text-[11px] font-bold text-[#4A2F18] block mb-2">معدل الحضور حسب أيام الأسبوع:</span>
                 <div className="h-44 flex items-end gap-2.5 px-2 pb-2 pt-6 bg-[#FDFBF9] rounded-xl border border-[#F6EEE4]">
                   {weeklyTrendData.map((item, idx) => (
                     <div key={idx} className="flex-1 flex flex-col items-center gap-1.5 h-full justify-end group">
@@ -495,7 +599,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
 
             </div>
 
-            {/* Chart 2: Financial Collection & Revenue Stream */}
+            {/* Chart 2: Financial Collection */}
             <div className="bg-[#FFFFFF] p-5 rounded-2xl border border-[#E8DCCF] shadow-2xs flex flex-col justify-between space-y-4">
               <div>
                 <div className="flex items-center justify-between">
@@ -504,14 +608,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
                       <DollarSign className="w-4 h-4 text-blue-700" />
                       <span>معدلات التحصيل المالي والإيرادات</span>
                     </h3>
-                    <p className="text-[11px] text-[#8C6D53]">توزيع الإيراد بين الاشتراكات، مبيعات الكتب، والمتأخرات</p>
+                    <p className="text-[11px] text-[#8C6D53]">توزيع الإيراد الفعلي بين الاشتراكات، مبيعات الكتب، والمتأخرات</p>
                   </div>
                   <span className="text-xs font-black text-blue-900 bg-blue-50 px-2.5 py-1 rounded-lg tabular-nums">
                     {collectionPercentage}% كفاءة التحصيل
                   </span>
                 </div>
 
-                {/* Financial Progress Breakdown */}
                 <div className="mt-4 space-y-3">
                   <div>
                     <div className="flex items-center justify-between text-xs font-bold mb-1">
@@ -546,7 +649,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
                     </div>
                     <div className="w-full bg-[#F6EEE4] h-2.5 rounded-full overflow-hidden">
                       <div 
-                        style={{ width: '65%' }} 
+                        style={{ width: totalSalesRevenue > 0 ? '65%' : '0%' }} 
                         className="bg-[#B9895B] h-full rounded-full transition-all duration-700" 
                       />
                     </div>
@@ -554,25 +657,24 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
                 </div>
               </div>
 
-              {/* Financial Summary Cards */}
               <div className="pt-4 border-t border-[#E8DCCF] grid grid-cols-2 gap-3 text-center">
-                <div className="p-3 bg-emerald-50/80 border border-emerald-200 rounded-xl relative group">
+                <div className="p-3 bg-emerald-50/80 border border-emerald-200 rounded-xl">
                   <span className="text-[11px] text-emerald-900 block font-bold">إجمالي التدفق النقدي للفترة</span>
                   <span className="text-base font-black text-emerald-950 tabular-nums mt-0.5 block">
                     {(totalCollected + totalSalesRevenue).toLocaleString()} ج.م
                   </span>
                   <span className="text-[10px] text-emerald-700/90 block mt-0.5 font-medium">
-                    (مجموع الاشتراكات المحصلة + مبيعات متجر الكتب)
+                    (الاشتراكات المحصلة + مبيعات الكتب)
                   </span>
                 </div>
 
-                <div className="p-3 bg-amber-50/80 border border-amber-200 rounded-xl relative group">
+                <div className="p-3 bg-amber-50/80 border border-amber-200 rounded-xl">
                   <span className="text-[11px] text-amber-900 block font-bold">إعفاءات أيتام وخصم إخوة</span>
                   <span className="text-base font-black text-amber-950 tabular-nums mt-0.5 block">
                     {totalDiscountsGiven.toLocaleString()} ج.م
                   </span>
                   <span className="text-[10px] text-amber-700/90 block mt-0.5 font-medium">
-                    (إجمالي الدعم المالي والخصومات الممنوحة)
+                    (إجمالي الدعم المالي والخصومات)
                   </span>
                 </div>
               </div>
@@ -581,10 +683,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
 
           </div>
 
-          {/* Bottom Charts Grid: Cross-Branch Student Distribution & Quranic Stage Demographics */}
+          {/* Bottom Charts Grid */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             
-            {/* Chart 3: Branch Student Distribution & Capacity Utilization */}
+            {/* Chart 3: Branch Student Distribution */}
             <div className="bg-[#FFFFFF] p-5 rounded-2xl border border-[#E8DCCF] shadow-2xs space-y-4">
               <div className="flex items-center justify-between">
                 <div>
@@ -592,17 +694,16 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
                     <Building2 className="w-4 h-4 text-[#8C6D53]" />
                     <span>توزيع الطلاب ونسب إشغال السعة عبر الفروع</span>
                   </h3>
-                  <p className="text-[11px] text-[#8C6D53]">مقارنة عدد المقيدين مقابل الطاقة الاستيعابية المرخصة لكل فرع</p>
+                  <p className="text-[11px] text-[#8C6D53]">مقارنة عدد المقيدين مقابل الطاقة الاستيعابية لكل فرع</p>
                 </div>
                 <span className="text-xs font-bold text-[#8C6D53]">
                   {branches.length} فروع مفعلة
                 </span>
               </div>
 
-              {/* Branch Bar Chart with Interactive Hover & Click */}
               <div className="h-52 w-full flex items-end gap-3 pt-6 pb-2 px-3 border border-[#F6EEE4] rounded-xl bg-[#FDFBF9]">
                 {branchesStats.map(stat => {
-                  const maxRef = 20;
+                  const maxRef = Math.max(...branchesStats.map(s => s.studentsCount), 100);
                   const heightPct = Math.min(100, Math.max(15, Math.round((stat.studentsCount / maxRef) * 100)));
                   const isSelected = selectedBranchId === stat.branch.id;
 
@@ -664,13 +765,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
                   </span>
                 </div>
 
-                {/* Department Distribution Blocks */}
                 <div className="grid grid-cols-2 gap-3 mt-4">
                   <div className="p-3 bg-[#F6EEE4] rounded-xl border border-[#E8DCCF]">
                     <span className="text-xs font-bold text-[#4A2F18] block">قسم التحفيظ القرآني</span>
                     <div className="mt-1 flex items-baseline gap-1.5">
                       <span className="text-xl font-black text-[#4A2F18] tabular-nums">{tahfeezCount}</span>
-                      <span className="text-[10px] text-[#8C6D53]">حلقات قرآنية</span>
+                      <span className="text-[10px] text-[#8C6D53]">طالب مسجل</span>
                     </div>
                     <div className="w-full bg-white h-1.5 rounded-full mt-2 overflow-hidden">
                       <div 
@@ -684,7 +784,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
                     <span className="text-xs font-bold text-[#4A2F18] block">لقاء الجمعة التربوي</span>
                     <div className="mt-1 flex items-baseline gap-1.5">
                       <span className="text-xl font-black text-[#4A2F18] tabular-nums">{tarbawiCount}</span>
-                      <span className="text-[10px] text-[#8C6D53]">مجموعات تربوية</span>
+                      <span className="text-[10px] text-[#8C6D53]">طالب مسجل</span>
                     </div>
                     <div className="w-full bg-white h-1.5 rounded-full mt-2 overflow-hidden">
                       <div 
@@ -695,13 +795,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
                   </div>
                 </div>
 
-                {/* Educational Stages Horizontal Bars */}
                 <div className="mt-4 space-y-2 pt-3 border-t border-[#E8DCCF]">
                   <span className="text-[11px] font-bold text-[#4A2F18] block">التوزيع بحسب المرحلة الدراسية:</span>
 
                   <div>
                     <div className="flex justify-between text-xs font-bold text-[#4A2F18] mb-0.5">
-                      <span>المرحلة الابتدائية (50 ج)</span>
+                      <span>الحضانة والمرحلة الابتدائية</span>
                       <span className="tabular-nums">{primaryStudents} طالب ({Math.round((primaryStudents / (branchStudents.length || 1)) * 100)}%)</span>
                     </div>
                     <div className="w-full bg-[#F6EEE4] h-2 rounded-full overflow-hidden">
@@ -714,7 +813,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
 
                   <div>
                     <div className="flex justify-between text-xs font-bold text-[#4A2F18] mb-0.5">
-                      <span>المرحلة الإعدادية (65 ج)</span>
+                      <span>المرحلة الإعدادية</span>
                       <span className="tabular-nums">{prepStudents} طالب ({Math.round((prepStudents / (branchStudents.length || 1)) * 100)}%)</span>
                     </div>
                     <div className="w-full bg-[#F6EEE4] h-2 rounded-full overflow-hidden">
@@ -727,7 +826,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
 
                   <div>
                     <div className="flex justify-between text-xs font-bold text-[#4A2F18] mb-0.5">
-                      <span>المرحلة الثانوية فما فوق (80 ج)</span>
+                      <span>المرحلة الثانوية فما فوق</span>
                       <span className="tabular-nums">{secondaryStudents} طالب ({Math.round((secondaryStudents / (branchStudents.length || 1)) * 100)}%)</span>
                     </div>
                     <div className="w-full bg-[#F6EEE4] h-2 rounded-full overflow-hidden">
@@ -745,7 +844,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
                 <span>رسوم المراحل معتمدة وفق لائحة المدرسة</span>
                 <button
                   onClick={() => onNavigate('students')}
-                  className="font-bold text-[#B9895B] hover:underline"
+                  className="font-bold text-[#B9895B] hover:underline cursor-pointer"
                 >
                   عرض سجل الطلاب
                 </button>
@@ -757,9 +856,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
         </div>
       )}
 
-      {/* ========================================================================= */}
-      {/* MODE 2: DETAILED KPIS & METRIC CARDS                                      */}
-      {/* ========================================================================= */}
+      {/* MODE 2: DETAILED KPIS & METRIC CARDS */}
       {viewMode === 'kpis' && (
         <div className="space-y-6">
           <div className="bg-[#FFFFFF] p-6 rounded-2xl border border-[#E8DCCF] shadow-2xs space-y-6">
@@ -828,9 +925,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
         </div>
       )}
 
-      {/* ========================================================================= */}
-      {/* MODE 3: CROSS-BRANCH BENCHMARK COMPARISON TABLE                           */}
-      {/* ========================================================================= */}
+      {/* MODE 3: CROSS-BRANCH BENCHMARK COMPARISON TABLE */}
       {viewMode === 'comparison' && (
         <div className="bg-[#FFFFFF] rounded-2xl border border-[#E8DCCF] overflow-hidden shadow-2xs space-y-3 p-5">
           <div className="flex items-center justify-between">
@@ -876,7 +971,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
                       {stat.branch.name}
                     </td>
                     <td className="py-3 px-3 text-[#8C6D53]">
-                      <span>{stat.branch.city || 'الشرقية'}</span>
+                      <span>{stat.branch.city || 'المنيا'}</span>
                       <span className="block text-[10px]">({stat.branch.managerName || '—'})</span>
                     </td>
                     <td className="py-3 px-3 text-center tabular-nums font-bold text-[#4A2F18]">
