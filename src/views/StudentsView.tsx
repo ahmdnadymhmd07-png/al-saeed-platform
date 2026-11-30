@@ -973,7 +973,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({ onSelectStudent, onP
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-bold text-[#4A2F18] mb-1">
-                    الصف الدراسي (بحث سريع) <span className="text-red-600">*</span>
+                    الصف الدراسي <span className="text-red-600">*</span>
                   </label>
                   <SearchableSelect
                     options={gradeOptions}
@@ -986,7 +986,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({ onSelectStudent, onP
 
                 <div>
                   <label className="block text-xs font-bold text-[#4A2F18] mb-1">
-                    المرحلة الدراسية (تُحدد تلقائياً)
+                    المرحلة الدراسية
                   </label>
                   <select
                     value={stage}
@@ -1007,7 +1007,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({ onSelectStudent, onP
                 </div>
 
                 <div className="bg-white p-2.5 rounded-lg border border-[#E8DCCF]">
-                  <label className="block text-xs font-bold text-[#4A2F18] mb-1">مجموعة قسم التحفيظ القرآني</label>
+                  <label className="block text-xs font-bold text-[#4A2F18] mb-1">مجموعة قسم التحفيظ </label>
                   <SearchableSelect
                     options={tahfeezGroupOptions}
                     value={tahfeezGroupId}
@@ -1024,7 +1024,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({ onSelectStudent, onP
                 </div>
 
                 <div className="bg-white p-2.5 rounded-lg border border-[#E8DCCF]">
-                  <label className="block text-xs font-bold text-[#4A2F18] mb-1">مجموعة لقاء الجمعة (التربوي)</label>
+                  <label className="block text-xs font-bold text-[#4A2F18] mb-1">مجموعة لقاء الجمعة</label>
                   <SearchableSelect
                     options={tarbawiGroupOptions}
                     value={tarbawiGroupId}
