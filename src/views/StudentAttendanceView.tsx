@@ -1,12 +1,11 @@
 import React, { useState, useMemo } from 'react';
 import { useApp } from '../context/AppContext';
 import { AttendanceStatus } from '../types';
+import { SearchableSelect, SearchableSelectOption } from './StudentsView';
 import { 
   Check, 
   X, 
   HelpCircle, 
-  Calendar, 
-  Users, 
   ShieldAlert, 
   Save, 
   AlertTriangle, 
@@ -57,8 +56,22 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ on
     });
   }, [groups, selectedDeptId, selectedBranchId]);
 
+  // خيارات الحلقات / المجموعات للقائمة القابلة للبحث السريع
+  const groupSelectOptions: SearchableSelectOption[] = useMemo(() => {
+    return availableGroups.map((g) => {
+      const teacherName = teachers.find((t) => t.id === g.teacherId)?.fullName;
+      return {
+        value: g.id,
+        label: g.name,
+        subLabel: teacherName
+          ? `المعلم: ${teacherName} • ${g.days.join('، ')}`
+          : g.days.join('، ')
+      };
+    });
+  }, [availableGroups, teachers]);
+
   // Keep group selection synced
-  const activeGroup = groups.find(g => g.id === selectedGroupId) || availableGroups[0];
+  const activeGroup = availableGroups.find(g => g.id === selectedGroupId) || availableGroups[0];
   const activeTeacher = teachers.find(t => t.id === activeGroup?.teacherId);
 
   // Group Students: enrolled in this group
@@ -214,9 +227,13 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ on
             <select
               value={selectedDeptId}
               onChange={(e) => {
-                setSelectedDeptId(e.target.value);
-                const firstGrp = groups.find(g => g.departmentId === e.target.value);
-                if (firstGrp) setSelectedGroupId(firstGrp.id);
+                const newDeptId = e.target.value;
+                setSelectedDeptId(newDeptId);
+                const firstGrp = groups.find(g => 
+                  g.departmentId === newDeptId && 
+                  (selectedBranchId === 'all' || g.branchId === selectedBranchId)
+                );
+                setSelectedGroupId(firstGrp ? firstGrp.id : '');
               }}
               className="w-full px-3 py-2 text-xs rounded-xl border border-[#E8DCCF] bg-[#FBF8F5] text-[#4A2F18] font-bold"
             >
@@ -226,18 +243,18 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ on
             </select>
           </div>
 
-          {/* Group Choice */}
+          {/* Group Choice (Searchable) */}
           <div>
             <label className="block text-xs font-bold text-[#4A2F18] mb-1">الحلقة / المجموعة</label>
-            <select
-              value={selectedGroupId}
-              onChange={(e) => setSelectedGroupId(e.target.value)}
-              className="w-full px-3 py-2 text-xs rounded-xl border border-[#E8DCCF] bg-[#FBF8F5] text-[#4A2F18] font-bold"
-            >
-              {availableGroups.map(g => (
-                <option key={g.id} value={g.id}>{g.name}</option>
-              ))}
-            </select>
+            <SearchableSelect
+              options={groupSelectOptions}
+              value={activeGroup?.id || ''}
+              onChange={setSelectedGroupId}
+              placeholder="اختر الحلقة أو المجموعة..."
+              searchPlaceholder="ابحث باسم الحلقة أو المعلم..."
+              emptyMessage="لا توجد حلقة مطابقة"
+              buttonClassName="w-full px-3 py-2 text-xs rounded-xl border border-[#E8DCCF] bg-[#FBF8F5] text-[#4A2F18] font-bold hover:border-[#B9895B]"
+            />
           </div>
 
           {/* Date Choice */}
