@@ -3,24 +3,14 @@ import { useApp } from '../context/AppContext';
 import { 
   FileText, 
   Printer, 
-  Download, 
   ShieldAlert, 
   Users, 
   UserCheck, 
   DollarSign, 
   BookOpen, 
-  Award, 
   AlertTriangle,
   Building2,
-  Settings,
-  CheckCircle2,
-  FileCheck,
-  CheckSquare,
-  Calendar,
-  Contact,
   PenTool,
-  QrCode,
-  Sparkles,
   ClipboardList
 } from 'lucide-react';
 
@@ -33,15 +23,9 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ onOpenGateReport }) =>
     students = [], 
     teachers = [], 
     groups = [], 
-    studentAttendance = [], 
     teacherAttendance = [], 
     dues = [], 
-    sales = [], 
-    disciplineCases = [], 
-    rewards = [], 
-    rewardGrants = [], 
     settings = {} as any, 
-    updateSettings,
     branches = [], 
     selectedBranchId, 
     checkStudentBan,
@@ -127,7 +111,6 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ onOpenGateReport }) =>
   return (
     <div className="space-y-6">
 
-      {/* 🖨️ التنسيق الخاص بالطباعة لإجبار المتصفح على طباعة التقرير فقط وضبط المسافات */}
       <style>{`
         @media print {
           body * {
@@ -142,7 +125,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ onOpenGateReport }) =>
             top: 0 !important;
             width: 100% !important;
             margin: 0 !important;
-            padding: 20px !important; /* مسافة أمان علوية وجانبية لمنع قص المحتوى */
+            padding: 20px !important;
             box-shadow: none !important;
             border: none !important;
           }
@@ -413,7 +396,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ onOpenGateReport }) =>
           </div>
         </div>
 
-        {/* DOCUMENT 3: CLASSROOM PAPER ATTENDANCE ROLL SHEET (مع حماية آمنة للبيانات) */}
+        {/* DOCUMENT 3: CLASSROOM PAPER ATTENDANCE ROLL SHEET */}
         {activeReportType === 'paper_roll' && (
           <div className="space-y-4">
             <div className="text-center border-b-2 border-black pb-2">
@@ -518,7 +501,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ onOpenGateReport }) =>
               <div className="flex items-center gap-3">
                 <ShieldAlert className="w-6 h-6 text-red-700 shrink-0" />
                 <div>
-                  <h3 className="text-sm font-black">كشف الممنوعين من الدخول اليوم (خاص بمشرف البوابة والأمن)</h3>
+                  <h3 className="text-sm font-black">كشف الممنوعين من الدخول اليوم</h3>
                   <p className="text-xs text-red-700 mt-0.5">
                     يُسلّم هذا الكشف يومياً لمشرف البوابة لمنع الطلاب المدرجة أسماؤهم من دخول الحلقات لحين مراجعة الإدارة.
                   </p>
@@ -730,29 +713,6 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ onOpenGateReport }) =>
             </table>
           </div>
         )}
-
-        {/* Official Document Footer Signatures */}
-        <div className="mt-10 pt-6 border-t-2 border-black grid grid-cols-3 gap-4 text-center text-xs font-bold text-black">
-          <div>
-            <span>{settings?.reportSupervisorTitle || 'مشرفة الغياب وشؤون الطلاب'}</span>
-            <div className="h-10 border-b border-dotted border-black w-32 mx-auto mt-2" />
-          </div>
-
-          <div className="flex flex-col items-center justify-center">
-            <div className="w-16 h-16 rounded-full border-2 border-dashed border-red-600 flex items-center justify-center text-[9px] text-red-700 font-bold p-1 text-center rotate-[-6deg]">
-              {settings?.reportStampText || 'خاتم المدرسة المعتمد'}
-            </div>
-          </div>
-
-          <div>
-            <span>{settings?.reportDirectorTitle || 'مدير عام المدرسة واعتماد الجمعية'}</span>
-            <div className="h-10 border-b border-dotted border-black w-32 mx-auto mt-2" />
-          </div>
-        </div>
-
-        <div className="text-[9px] text-gray-600 text-center pt-4 mt-2 border-t border-gray-300">
-          {settings?.reportFooterNotes || 'وثيقة رسمية صادرة من نظام مدرسة السعيد القرآنية — لا يعتد بأي تعديل يدوي غير مختوم.'}
-        </div>
 
       </div>
 
