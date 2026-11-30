@@ -22,6 +22,71 @@ interface StudentsViewProps {
   onPrintAdmissionSlip: (student: Student) => void;
 }
 
+// القائمة الموحدة للصفوف الدراسية وربط كل صف بمرحلته المالية تلقائياً
+export const GRADE_GROUPS: {
+  groupLabel: string;
+  stage: EducationalStage;
+  grades: string[];
+}[] = [
+  {
+    groupLabel: 'مرحلة الحضانة',
+    stage: 'primary',
+    grades: ['أولى حضانة', 'ثانية حضانة']
+  },
+  {
+    groupLabel: 'المرحلة الابتدائية',
+    stage: 'primary',
+    grades: [
+      'الصف الأول الابتدائي',
+      'الصف الثاني الابتدائي',
+      'الصف الثالث الابتدائي',
+      'الصف الرابع الابتدائي',
+      'الصف الخامس الابتدائي',
+      'الصف السادس الابتدائي'
+    ]
+  },
+  {
+    groupLabel: 'المرحلة الإعدادية',
+    stage: 'prep',
+    grades: [
+      'الصف الأول الإعدادي',
+      'الصف الثاني الإعدادي',
+      'الصف الثالث الإعدادي'
+    ]
+  },
+  {
+    groupLabel: 'المرحلة الثانوية',
+    stage: 'secondary_up',
+    grades: [
+      'الصف الأول الثانوي',
+      'الصف الثاني الثانوي',
+      'الصف الثالث الثانوي'
+    ]
+  },
+  {
+    groupLabel: 'المرحلة الجامعية والخريجون',
+    stage: 'secondary_up',
+    grades: [
+      'الفرقة الأولى جامعي',
+      'الفرقة الثانية جامعي',
+      'الفرقة الثالثة جامعي',
+      'الفرقة الرابعة جامعي',
+      'الفرقة الخامسة جامعي',
+      'خريج'
+    ]
+  }
+];
+
+const ALL_STANDARD_GRADES = GRADE_GROUPS.flatMap(g => g.grades);
+
+const getStageForGrade = (gradeValue: string): EducationalStage => {
+  const found = GRADE_GROUPS.find(g => g.grades.includes(gradeValue));
+  if (found) return found.stage;
+  if (gradeValue.includes('حضانة') || gradeValue.includes('الابتدائي')) return 'primary';
+  if (gradeValue.includes('الإعدادي') || gradeValue.includes('الاعدادي')) return 'prep';
+  return 'secondary_up';
+};
+
 const checkIsFemale = (genderValue: string | undefined | null): boolean => {
   if (!genderValue) return false;
   const normalized = String(genderValue).trim().toLowerCase();
@@ -209,11 +274,18 @@ export const StudentsView: React.FC<StudentsViewProps> = ({ onSelectStudent, onP
     setGuardianPhone(val);
   };
 
+  // عند تغيير المرحلة يدوياً يتم اختيار أول صف مناسب لها
   const handleStageChange = (newStage: EducationalStage) => {
     setStage(newStage);
     if (newStage === 'primary') setGrade('الصف الرابع الابتدائي');
-    else if (newStage === 'prep') setGrade('الصف الثاني الإعدادي');
+    else if (newStage === 'prep') setGrade('الصف الأول الإعدادي');
     else setGrade('الصف الأول الثانوي');
+  };
+
+  // عند اختيار الصف من القائمة المنسدلة يتم ضبط المرحلة الدراسية تلقائياً
+  const handleGradeChange = (newGrade: string) => {
+    setGrade(newGrade);
+    setStage(getStageForGrade(newGrade));
   };
 
   const resetFormFields = () => {
@@ -223,6 +295,8 @@ export const StudentsView: React.FC<StudentsViewProps> = ({ onSelectStudent, onP
     setBirthDate('');
     setAgeDetails('');
     setGender('male');
+    setStage('primary');
+    setGrade('الصف الرابع الابتدائي');
     setGuardianPhone('');
     setIsOrphan(false);
     setFeeMode('normal');
@@ -258,7 +332,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({ onSelectStudent, onP
     }
     setGender(isFemale ? 'female' : 'male');
     setStage(student.stage);
-    setGrade(student.grade);
+    setGrade(student.grade || 'الصف الرابع الابتدائي');
     setTahfeezGroupId(student.tahfeezGroupId || '');
     setTarbawiGroupId(student.tarbawiGroupId || '');
     setGuardianPhone(student.guardianPhone);
@@ -648,29 +722,45 @@ export const StudentsView: React.FC<StudentsViewProps> = ({ onSelectStudent, onP
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              {/* المرحلة الدراسية والصف الدراسي (قائمة منسدلة موحدة) */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-bold text-[#4A2F18] mb-1">المرحلة الدراسية</label>
+                  <label className="block text-xs font-bold text-[#4A2F18] mb-1">
+                    الصف الدراسي <span className="text-red-600">*</span>
+                  </label>
                   <select
-                    value={stage}
-                    onChange={(e) => handleStageChange(e.target.value as EducationalStage)}
-                    className="w-full px-3 py-2 text-xs rounded-lg border border-[#E8DCCF] bg-[#FBF8F5]"
+                    value={grade}
+                    onChange={(e) => handleGradeChange(e.target.value)}
+                    className="w-full px-3 py-2 text-xs rounded-lg border border-[#E8DCCF] bg-[#FBF8F5] font-bold text-[#4A2F18] cursor-pointer"
                   >
-                    <option value="primary">ابتدائي (قيمة الاشتراك: 50 ج)</option>
-                    <option value="prep">إعدادي (قيمة الاشتراك: 65 ج)</option>
-                    <option value="secondary_up">ثانوي فما فوق (قيمة الاشتراك: 80 ج)</option>
+                    {grade && !ALL_STANDARD_GRADES.includes(grade) && (
+                      <option value={grade}>{grade}</option>
+                    )}
+                    {GRADE_GROUPS.map((grp) => (
+                      <optgroup key={grp.groupLabel} label={grp.groupLabel}>
+                        {grp.grades.map((g) => (
+                          <option key={g} value={g}>
+                            {g}
+                          </option>
+                        ))}
+                      </optgroup>
+                    ))}
                   </select>
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold text-[#4A2F18] mb-1">الصف الدراسي</label>
-                  <input
-                    type="text"
-                    value={grade}
-                    onChange={(e) => setGrade(e.target.value)}
-                    placeholder="مثال: الصف الرابع الابتدائي"
-                    className="w-full px-3 py-2 text-xs rounded-lg border border-[#E8DCCF] bg-[#FBF8F5]"
-                  />
+                  <label className="block text-xs font-bold text-[#4A2F18] mb-1">
+                    المرحلة الدراسية (تُحدد تلقائياً)
+                  </label>
+                  <select
+                    value={stage}
+                    onChange={(e) => handleStageChange(e.target.value as EducationalStage)}
+                    className="w-full px-3 py-2 text-xs rounded-lg border border-[#E8DCCF] bg-[#FBF8F5] font-medium text-[#4A2F18] cursor-pointer"
+                  >
+                    <option value="primary">حضانة وابتدائي (قيمة الاشتراك: 50 ج)</option>
+                    <option value="prep">إعدادي (قيمة الاشتراك: 65 ج)</option>
+                    <option value="secondary_up">ثانوي فما فوق (قيمة الاشتراك: 80 ج)</option>
+                  </select>
                 </div>
               </div>
 
