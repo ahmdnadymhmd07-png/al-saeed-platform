@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
 import {
   User,
   Branch,
@@ -23,7 +23,8 @@ import {
   AuditLog,
   SchoolSettings,
   StudentBanInfo,
-  StudentStatus
+  StudentStatus,
+  EducationalStage
 } from '../types';
 import {
   initialBranches,
@@ -60,6 +61,62 @@ import {
   processOfflineQueue,
   getPendingSyncCount
 } from '../lib/supabaseSync';
+
+// سلم الصفوف الدراسية الموحد للترقية التلقائية في 1 سبتمبر
+const ORDERED_GRADES: { grade: string; stage: EducationalStage }[] = [
+  { grade: 'أولى حضانة', stage: 'primary' },
+  { grade: 'ثانية حضانة', stage: 'primary' },
+  { grade: 'الصف الأول الابتدائي', stage: 'primary' },
+  { grade: 'الصف الثاني الابتدائي', stage: 'primary' },
+  { grade: 'الصف الثالث الابتدائي', stage: 'primary' },
+  { grade: 'الصف الرابع الابتدائي', stage: 'primary' },
+  { grade: 'الصف الخامس الابتدائي', stage: 'primary' },
+  { grade: 'الصف السادس الابتدائي', stage: 'primary' },
+  { grade: 'الصف الأول الإعدادي', stage: 'prep' },
+  { grade: 'الصف الثاني الإعدادي', stage: 'prep' },
+  { grade: 'الصف الثالث الإعدادي', stage: 'prep' },
+  { grade: 'الصف الأول الثانوي', stage: 'secondary_up' },
+  { grade: 'الصف الثاني الثانوي', stage: 'secondary_up' },
+  { grade: 'الصف الثالث الثانوي', stage: 'secondary_up' },
+  { grade: 'الفرقة الأولى جامعي', stage: 'secondary_up' },
+  { grade: 'الفرقة الثانية جامعي', stage: 'secondary_up' },
+  { grade: 'الفرقة الثالثة جامعي', stage: 'secondary_up' },
+  { grade: 'الفرقة الرابعة جامعي', stage: 'secondary_up' },
+  { grade: 'الفرقة الخامسة جامعي', stage: 'secondary_up' },
+  { grade: 'خريج', stage: 'secondary_up' }
+];
+
+// حساب معرف العام الدراسي الحالي (يبدأ من 1 سبتمبر كل عام، مثلاً: 2026-2027)
+const getCurrentAcademicYearKey = (date: Date = new Date()): string => {
+  const year = date.getFullYear();
+  const month = date.getMonth() + 1; // 1 = يناير, 9 = سبتمبر
+  const startYear = month >= 9 ? year : year - 1;
+  return `${startYear}-${startYear + 1}`;
+};
+
+// حساب الصف الدراسي والمرحلة الجديدة للطالب
+const getNextGradeInfo = (currentGrade: string, currentStage: EducationalStage): { grade: string; stage: EducationalStage; changed: boolean } => {
+  const normalized = (currentGrade || '').trim();
+  if (!normalized || normalized === 'خريج') {
+    return { grade: currentGrade, stage: currentStage, changed: false };
+  }
+
+  const idx = ORDERED_GRADES.findIndex(item => item.grade === normalized);
+  if (idx === -1) {
+    return { grade: currentGrade, stage: currentStage, changed: false };
+  }
+
+  if (idx >= ORDERED_GRADES.length - 1) {
+    return { grade: 'خريج', stage: 'secondary_up', changed: normalized !== 'خريج' };
+  }
+
+  const next = ORDERED_GRADES[idx + 1];
+  return {
+    grade: next.grade,
+    stage: next.stage,
+    changed: next.grade !== normalized || next.stage !== currentStage
+  };
+};
 
 const normalizeStudent = (s: any): Student => {
   let gender: 'male' | 'female' = 'male';
@@ -126,6 +183,7 @@ interface AppContextType {
   addStudent: (student: Omit<Student, 'id' | 'createdAt' | 'updatedAt'>) => Promise<Student>;
   updateStudent: (id: string, updates: Partial<Student>) => Promise<void>;
   deleteStudent: (id: string, permanent?: boolean) => void;
+  promoteStudentsToNextGrade: (academicYearLabel?: string) => Promise<number>;
   
   saveStudentAttendanceBatch: (records: { 
     studentId: string; 
@@ -201,6 +259,7 @@ const AppContext = createContext<AppContextType | undefined>(undefined);
 
 const STORAGE_PREFIX = 'alsaeed_v2_live_';
 const AUTH_KEY = 'alsaeed_authenticated_user_id';
+const PROMOTION_YEAR_KEY = 'alsaeed_last_promoted_academic_year';
 
 function loadFromStorage<T>(key: string, fallback: T): T {
   try {
@@ -282,6 +341,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return loaded;
   });
 
+  const promotionCheckedRef = useRef(false);
+
   const addAuditLog = (action: string, details: string) => {
     if (!currentUser) return;
     const entry: AuditLog = {
@@ -293,6 +354,116 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       timestamp: new Date().toISOString()
     };
     setAuditLogs(prev => [entry, ...prev]);
+  };
+
+  // 🎓 دالة ترقية صفوف الطلاب إلى العام الدراسي التالي
+  const promoteStudentsToNextGrade = async (academicYearLabel?: string): Promise<number> => {
+    const yearLabel = academicYearLabel || getCurrentAcademicYearKey();
+    const now = new Date().toISOString();
+    let promotedCount = 0;
+    const modifiedStudents: Student[] = [];
+
+    const updatedList = students.map(student => {
+      // لا نرقي الطلاب المغادرين أو المفصولين نهائياً
+      if (student.status === 'left') return student;
+
+      const nextInfo = getNextGradeInfo(student.grade, student.stage);
+      if (!nextInfo.changed) return student;
+
+      promotedCount++;
+      const updatedStudent: Student = normalizeStudent({
+        ...student,
+        grade: nextInfo.grade,
+        stage: nextInfo.stage,
+        updatedAt: now
+      });
+      modifiedStudents.push(updatedStudent);
+      return updatedStudent;
+    });
+
+    try {
+      localStorage.setItem(PROMOTION_YEAR_KEY, yearLabel);
+    } catch {
+      // ignore
+    }
+
+    if (promotedCount > 0) {
+      setStudents(updatedList);
+      saveToStorage('students', updatedList);
+      await insertBatch('students', modifiedStudents.map(mappers.student.toDb));
+      addAuditLog(
+        'الترقية السنوية التلقائية',
+        `تمت ترقية (${promotedCount}) طالباً إلى الصف الدراسي الجديد للعام الدراسي ${yearLabel}`
+      );
+    }
+
+    return promotedCount;
+  };
+
+  // 🗓️ فحص تلقائي لبدء العام الدراسي الجديد في 1 سبتمبر من كل عام
+  const checkAndRunSeptemberPromotion = async (currentStudentsList: Student[]) => {
+    if (promotionCheckedRef.current) return;
+    promotionCheckedRef.current = true;
+
+    const now = new Date();
+    const currentAcademicYear = getCurrentAcademicYearKey(now);
+
+    let lastPromotedYear: string | null = null;
+    try {
+      lastPromotedYear = localStorage.getItem(PROMOTION_YEAR_KEY);
+    } catch {
+      // ignore
+    }
+
+    // تهيئة أول مرة: اعتبار العام الدراسي الحالي (2026-2027) مفعّلاً بالفعل حتى تبدأ الترقية التلقائية القادمة في 1 سبتمبر 2027
+    if (!lastPromotedYear) {
+      try {
+        localStorage.setItem(PROMOTION_YEAR_KEY, currentAcademicYear);
+      } catch {
+        // ignore
+      }
+      return;
+    }
+
+    // إذا دخلنا عاماً دراسياً جديداً (من 1 سبتمبر فصاعداً) ولم تتم ترقية الطلاب له بعد
+    if (lastPromotedYear !== currentAcademicYear && currentStudentsList.length > 0) {
+      const isoNow = now.toISOString();
+      let promotedCount = 0;
+      const modifiedStudents: Student[] = [];
+
+      const updatedList = currentStudentsList.map(student => {
+        if (student.status === 'left') return student;
+
+        const nextInfo = getNextGradeInfo(student.grade, student.stage);
+        if (!nextInfo.changed) return student;
+
+        promotedCount++;
+        const updatedStudent: Student = normalizeStudent({
+          ...student,
+          grade: nextInfo.grade,
+          stage: nextInfo.stage,
+          updatedAt: isoNow
+        });
+        modifiedStudents.push(updatedStudent);
+        return updatedStudent;
+      });
+
+      try {
+        localStorage.setItem(PROMOTION_YEAR_KEY, currentAcademicYear);
+      } catch {
+        // ignore
+      }
+
+      if (promotedCount > 0) {
+        setStudents(updatedList);
+        saveToStorage('students', updatedList);
+        await insertBatch('students', modifiedStudents.map(mappers.student.toDb));
+        addAuditLog(
+          'ترقية 1 سبتمبر التلقائية',
+          `تمت ترقية (${promotedCount}) طالباً تلقائياً بمناسبة بدء العام الدراسي الجديد ${currentAcademicYear}`
+        );
+      }
+    }
   };
 
   const login = (usernameOrPhone: string, password?: string): boolean => {
@@ -397,19 +568,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           ? `وضع العمل بدون إنترنت — لديك (${pending}) عملية محفوظة محلياً بانتظار الشبكة.`
           : 'وضع العمل بدون إنترنت — يتم العرض والحفظ محلياً على الجهاز.'
       );
+      await checkAndRunSeptemberPromotion(students);
       return { success: false, message: 'لا يوجد اتصال بالإنترنت حالياً' };
     }
 
     setIsSyncing(true);
     setSyncStatusMessage('جارٍ فحص ومزامنة البيانات مع Supabase...');
     try {
-      // 🔄 1. تفريغ أي عمليات معلقة محلياً أولاً قبل سحب البيانات من السيرفر
       const syncResult = await processOfflineQueue();
       if (syncResult.processed > 0) {
         console.log(`[Offline Sync] تم رفع ${syncResult.processed} عملية معلقة بنجاح!`);
       }
 
-      // حماية التعديلات المحلية: لو لسه فيه عناصر ما اترفعتش، ما نمسحهاش بالبيانات القديمة من السيرفر
       if (getPendingSyncCount() > 0) {
         setIsSyncing(false);
         setSyncStatusMessage(`توجد (${getPendingSyncCount()}) عمليات محفوظة محلياً بانتظار إتمام الرفع...`);
@@ -421,6 +591,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (!conn.success) {
         setIsSyncing(false);
         setSyncStatusMessage(conn.message);
+        await checkAndRunSeptemberPromotion(students);
         return { success: false, message: conn.message };
       }
 
@@ -472,12 +643,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         fetchTable('settings', mappers.settings.fromDb, [settings])
       ]);
 
+      const normalizedDbStudents = dbStudents.length > 0 ? dbStudents.map(normalizeStudent) : students;
+
       if (dbBranches.length > 0) setBranches(dbBranches);
       if (dbUsers.length > 0) setUsers(dbUsers);
       if (dbDepts.length > 0) setDepartments(dbDepts);
       if (dbTeachers.length > 0) setTeachers(dbTeachers);
       if (dbGroups.length > 0) setGroups(dbGroups);
-      if (dbStudents.length > 0) setStudents(dbStudents.map(normalizeStudent));
+      if (dbStudents.length > 0) setStudents(normalizedDbStudents);
       if (dbFamilies.length > 0) setFamilies(dbFamilies);
       if (dbStudentAtt.length > 0) setStudentAttendance(dbStudentAtt);
       if (dbTeacherAtt.length > 0) setTeacherAttendance(dbTeacherAtt);
@@ -495,6 +668,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (dbAuditLogs.length > 0) setAuditLogs(dbAuditLogs);
       if (dbSettings.length > 0 && dbSettings[0]) setSettings(dbSettings[0]);
 
+      // تشغيل فحص الترقية التلقائية في شهر 9 بعد تحميل أحدث قائمة طلاب
+      await checkAndRunSeptemberPromotion(normalizedDbStudents);
+
       setIsSyncing(false);
       setSyncStatusMessage(
         syncResult.processed > 0
@@ -505,6 +681,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } catch (err: any) {
       setIsSyncing(false);
       setSyncStatusMessage('تعذر الاتصال بالسيرفر — يتم العمل على البيانات المحفوظة محلياً.');
+      await checkAndRunSeptemberPromotion(students);
       return { success: false, message: err?.message || 'خطأ في الاتصال' };
     }
   };
@@ -552,7 +729,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     fetchFromSupabase();
   }, []);
 
-  // 📡 مراقبة انقطاع وعودة الإنترنت لحظياً للمزامنة الفورية
   useEffect(() => {
     const handleOnline = async () => {
       setSyncStatusMessage('عادت الشبكة! جارٍ رفع البيانات المحفوظة محلياً...');
@@ -666,12 +842,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
   };
 
-  // 🚀 دالة إضافة الطالب المتزامنة (تعمل أونلاين وأوفلاين بسلاسة)
   const addStudent = async (studentData: Omit<Student, 'id' | 'createdAt' | 'updatedAt'>): Promise<Student> => {
     let finalFamilyId: string | undefined = undefined;
 
     try {
-      // 1️⃣ إذا اختار المستخدم ربط شقيق/عائلة
       if (studentData.familyId && studentData.familyId.trim() !== '') {
         const selectedId = studentData.familyId.trim();
         
@@ -713,7 +887,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
       }
 
-      // 2️⃣ إنشاء كائن الطالب وتمرير finalFamilyId
       const newStudentId = 's' + Date.now();
       const newStudent: Student = normalizeStudent({
         ...studentData,
@@ -723,7 +896,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         updatedAt: new Date().toISOString()
       });
 
-      // 3️⃣ حفظ الطالب محلياً وفي Supabase (أو طابور الأوفلاين)
       setStudents(prev => [newStudent, ...prev]);
       await upsertRecord('students', mappers.student.toDb(newStudent));
       addAuditLog('إضافة طالب', `تسجيل الطالب ${studentData.fullName} وربطه بالعائلة بنجاح`);
@@ -1613,6 +1785,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         addStudent,
         updateStudent,
         deleteStudent,
+        promoteStudentsToNextGrade,
         saveStudentAttendanceBatch,
         saveTeacherAttendance,
         recordPayment,
