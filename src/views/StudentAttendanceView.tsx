@@ -116,12 +116,16 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ on
   }, [selectedGroupId, selectedDate, activeGroup, groupStudents, studentAttendance]);
 
   // Check if date matches group scheduled days
+// Check if date matches group scheduled days
   const isScheduledDay = useMemo(() => {
     if (!activeGroup) return true;
-    const dateObj = new Date(selectedDate);
-    const dayNames = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
+    const [y, m, d] = selectedDate.split('-').map(Number);
+    const dateObj = new Date(y, m - 1, d);
+    const dayNames = ['الأحد', 'الإثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
     const currentDayName = dayNames[dateObj.getDay()];
-    return activeGroup.days.includes(currentDayName);
+
+    const normalize = (s: string) => s.replace(/[أإآ]/g, 'ا').trim();
+    return activeGroup.days.some(day => normalize(day) === normalize(currentDayName));
   }, [activeGroup, selectedDate]);
 
   // Set single student status
