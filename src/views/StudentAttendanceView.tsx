@@ -12,12 +12,42 @@ import {
   CheckCheck,
   MessageSquare,
   Sparkles,
-  BookOpen
+  BookOpen,
+  CalendarCheck
 } from 'lucide-react';
 
 interface StudentAttendanceViewProps {
   onNavigateToWhatsApp?: () => void;
 }
+
+// دالة مساعدة للتحقق هل المجموعة تنعقد في التاريخ المحدد أم لا
+const checkGroupMatchesDate = (daysInput: string[] | string | undefined, dateStr: string): boolean => {
+  if (!daysInput) return true;
+  const [y, m, d] = dateStr.split('-').map(Number);
+  if (!y || !m || !d) return true;
+  const dateObj = new Date(y, m - 1, d);
+  const dayIndex = dateObj.getDay(); // 0 = الأحد ... 6 = السبت
+
+  const arabicDays = ['الاحد', 'الاثنين', 'الثلاثاء', 'الاربعاء', 'الخميس', 'الجمعة', 'السبت'];
+  const englishShort = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
+  const englishFull = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
+
+  const normalize = (s: string) =>
+    String(s).toLowerCase().replace(/[أإآ]/g, 'ا').trim();
+
+  const daysArray = Array.isArray(daysInput)
+    ? daysInput
+    : String(daysInput).split(',');
+
+  return daysArray.some((day) => {
+    const n = normalize(day);
+    return (
+      n === arabicDays[dayIndex] ||
+      n === englishShort[dayIndex] ||
+      n === englishFull[dayIndex]
+    );
+  });
+};
 
 export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ onNavigateToWhatsApp }) => {
   const { 
@@ -33,12 +63,11 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ on
   } = useApp();
 
   const [selectedDeptId, setSelectedDeptId] = useState<string>('tahfeez');
-  const [selectedGroupId, setSelectedGroupId] = useState<string>(() => {
-    return groups.find(g => g.departmentId === 'tahfeez')?.id || groups[0]?.id || '';
-  });
   const [selectedDate, setSelectedDate] = useState<string>(new Date().toISOString().slice(0, 10));
+  const [filterByDay, setFilterByDay] = useState<boolean>(true); // تفعيل الفلترة حسب اليوم تلقائياً
+  const [selectedGroupId, setSelectedGroupId] = useState<string>('');
    
-  // Local attendance state for current sheet: Record<studentId, { status: AttendanceStatus, excuseReason?: string }>
+  // Local attendance state for current sheet
   const [attendanceSheet, setAttendanceSheet] = useState<Record<string, { 
     status: AttendanceStatus; 
     excuseReason?: string;
@@ -47,14 +76,24 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ on
   const [tempExcuseReason, setTempExcuseReason] = useState<string>('');
   const [saveSuccessNotice, setSaveSuccessNotice] = useState<string | null>(null);
 
-  // Filter groups by department and branch
+  // اسم اليوم العربي للتاريخ المختار للعرض التوضيحي
+  const selectedDayArabicName = useMemo(() => {
+    const [y, m, d] = selectedDate.split('-').map(Number);
+    if (!y || !m || !d) return '';
+    const dateObj = new Date(y, m - 1, d);
+    const dayNames = ['الأحد', 'الإثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
+    return dayNames[dateObj.getDay()];
+  }, [selectedDate]);
+
+  // Filter groups by department, branch, AND selected day of week
   const availableGroups = useMemo(() => {
     return groups.filter(g => {
       if (g.departmentId !== selectedDeptId) return false;
       if (selectedBranchId !== 'all' && g.branchId !== selectedBranchId) return false;
+      if (filterByDay && !checkGroupMatchesDate(g.days, selectedDate)) return false;
       return true;
     });
-  }, [groups, selectedDeptId, selectedBranchId]);
+  }, [groups, selectedDeptId, selectedBranchId, filterByDay, selectedDate]);
 
   // خيارات الحلقات / المجموعات للقائمة القابلة للبحث السريع
   const groupSelectOptions: SearchableSelectOption[] = useMemo(() => {
@@ -70,8 +109,11 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ on
     });
   }, [availableGroups, teachers]);
 
-  // Keep group selection synced
-  const activeGroup = availableGroups.find(g => g.id === selectedGroupId) || availableGroups[0];
+  // Keep group selection synced automatically when date/dept/branch changes
+  const activeGroup = useMemo(() => {
+    return availableGroups.find(g => g.id === selectedGroupId) || availableGroups[0];
+  }, [availableGroups, selectedGroupId]);
+
   const activeTeacher = teachers.find(t => t.id === activeGroup?.teacherId);
 
   // Group Students: enrolled in this group
@@ -113,19 +155,12 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ on
     });
     setAttendanceSheet(initialMap);
     setSaveSuccessNotice(null);
-  }, [selectedGroupId, selectedDate, activeGroup, groupStudents, studentAttendance]);
+  }, [activeGroup, selectedDate, groupStudents, studentAttendance]);
 
   // Check if date matches group scheduled days
-// Check if date matches group scheduled days
   const isScheduledDay = useMemo(() => {
     if (!activeGroup) return true;
-    const [y, m, d] = selectedDate.split('-').map(Number);
-    const dateObj = new Date(y, m - 1, d);
-    const dayNames = ['الأحد', 'الإثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
-    const currentDayName = dayNames[dateObj.getDay()];
-
-    const normalize = (s: string) => s.replace(/[أإآ]/g, 'ا').trim();
-    return activeGroup.days.some(day => normalize(day) === normalize(currentDayName));
+    return checkGroupMatchesDate(activeGroup.days, selectedDate);
   }, [activeGroup, selectedDate]);
 
   // Set single student status
@@ -225,19 +260,40 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ on
         {/* Filter Selectors Row */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           
+          {/* Date Choice (أولاً ليحدد اليوم) */}
+          <div>
+            <div className="flex items-center justify-between mb-1">
+              <label className="block text-xs font-bold text-[#4A2F18]">
+                تاريخ الحصة ({selectedDayArabicName})
+              </label>
+              <label className="flex items-center gap-1 text-[11px] font-bold text-[#8C6D53] cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={filterByDay}
+                  onChange={(e) => setFilterByDay(e.target.checked)}
+                  className="accent-[#4A2F18] rounded cursor-pointer"
+                />
+                <span>حلقات اليوم فقط</span>
+              </label>
+            </div>
+            <div className="relative">
+              <input
+                type="date"
+                value={selectedDate}
+                onChange={(e) => setSelectedDate(e.target.value)}
+                className="w-full px-3 py-2 text-xs rounded-xl border border-[#E8DCCF] bg-[#FBF8F5] text-[#4A2F18] font-bold"
+              />
+            </div>
+          </div>
+
           {/* Department Choice */}
           <div>
             <label className="block text-xs font-bold text-[#4A2F18] mb-1">القسم</label>
             <select
               value={selectedDeptId}
               onChange={(e) => {
-                const newDeptId = e.target.value;
-                setSelectedDeptId(newDeptId);
-                const firstGrp = groups.find(g => 
-                  g.departmentId === newDeptId && 
-                  (selectedBranchId === 'all' || g.branchId === selectedBranchId)
-                );
-                setSelectedGroupId(firstGrp ? firstGrp.id : '');
+                setSelectedDeptId(e.target.value);
+                setSelectedGroupId('');
               }}
               className="w-full px-3 py-2 text-xs rounded-xl border border-[#E8DCCF] bg-[#FBF8F5] text-[#4A2F18] font-bold"
             >
@@ -247,31 +303,27 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ on
             </select>
           </div>
 
-          {/* Group Choice (Searchable) */}
+          {/* Group Choice (Searchable & Filtered by Day) */}
           <div>
-            <label className="block text-xs font-bold text-[#4A2F18] mb-1">الحلقة / المجموعة</label>
+            <div className="flex items-center justify-between mb-1">
+              <label className="block text-xs font-bold text-[#4A2F18]">الحلقة / المجموعة</label>
+              <span className="text-[11px] font-bold text-[#B9895B] tabular-nums">
+                ({availableGroups.length} متاحة)
+              </span>
+            </div>
             <SearchableSelect
               options={groupSelectOptions}
               value={activeGroup?.id || ''}
               onChange={setSelectedGroupId}
-              placeholder="اختر الحلقة أو المجموعة..."
+              placeholder={
+                availableGroups.length === 0
+                  ? `لا توجد حلقات يوم ${selectedDayArabicName}`
+                  : 'اختر الحلقة أو المجموعة...'
+              }
               searchPlaceholder="ابحث باسم الحلقة أو المعلم..."
               emptyMessage="لا توجد حلقة مطابقة"
               buttonClassName="w-full px-3 py-2 text-xs rounded-xl border border-[#E8DCCF] bg-[#FBF8F5] text-[#4A2F18] font-bold hover:border-[#B9895B]"
             />
-          </div>
-
-          {/* Date Choice */}
-          <div>
-            <label className="block text-xs font-bold text-[#4A2F18] mb-1">تاريخ الحصة</label>
-            <div className="relative">
-              <input
-                type="date"
-                value={selectedDate}
-                onChange={(e) => setSelectedDate(e.target.value)}
-                className="w-full px-3 py-2 text-xs rounded-xl border border-[#E8DCCF] bg-[#FBF8F5] text-[#4A2F18] font-bold"
-              />
-            </div>
           </div>
 
         </div>
@@ -286,10 +338,15 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ on
               <span>عدد المقيدين: <strong className="text-[#8C6D53] tabular-nums">{groupStudents.length} طالب</strong></span>
             </div>
 
-            {!isScheduledDay && (
+            {!isScheduledDay ? (
               <div className="flex items-center gap-1.5 text-amber-700 bg-amber-50 px-2.5 py-1 rounded-lg border border-amber-200 text-[11px] font-semibold">
                 <AlertTriangle className="w-3.5 h-3.5 text-amber-600" />
                 <span>اليوم المختار ليس من المواعيد الرسمية للمجموعة (مسموح بتحضير استثنائي).</span>
+              </div>
+            ) : (
+              <div className="flex items-center gap-1.5 text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-lg border border-emerald-200 text-[11px] font-semibold">
+                <CalendarCheck className="w-3.5 h-3.5 text-emerald-600" />
+                <span>موعد رسمي منعقد ليوم {selectedDayArabicName}</span>
               </div>
             )}
           </div>
@@ -331,7 +388,18 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ on
               <div className="w-12 h-12 rounded-full bg-[#F6EEE4] text-[#8C6D53] flex items-center justify-center mx-auto border border-[#E8DCCF]">
                 <BookOpen className="w-6 h-6" />
               </div>
-              <p className="font-bold text-[#4A2F18] text-sm">لا توجد حلقة قرآنية مسجلة في هذا القسم حالياً</p>
+              <p className="font-bold text-[#4A2F18] text-sm">
+                لا توجد حلقات مجدولة في هذا القسم ليوم {selectedDayArabicName}
+              </p>
+              {filterByDay && (
+                <button
+                  type="button"
+                  onClick={() => setFilterByDay(false)}
+                  className="px-4 py-1.5 bg-[#F6EEE4] hover:bg-[#EADDCF] text-[#4A2F18] rounded-lg font-bold transition cursor-pointer"
+                >
+                  عرض جميع الحلقات للتحضير الاستثنائي
+                </button>
+              )}
             </div>
           ) : groupStudents.length === 0 ? (
             <div className="p-8 text-center text-xs text-[#8C6D53]">
