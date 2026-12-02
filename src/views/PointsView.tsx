@@ -12,7 +12,8 @@ import {
   Edit3,
   Trash2,
   CheckCircle2,
-  Info
+  Info,
+  Filter
 } from 'lucide-react';
 
 export const PointsView: React.FC = () => {
@@ -33,6 +34,10 @@ export const PointsView: React.FC = () => {
   const isAdmin = currentUser?.role === 'admin';
 
   const [searchQuery, setSearchQuery] = useState('');
+  // الافتراضي = 1 (يعني يخفي اللي نقاطهم 0 تلقائياً ويظهر بس اللي بدأ يجمع نقاط)
+  const [minPointsFilter, setMinPointsFilter] = useState<number>(1);
+  const [onlyEligibleFilter, setOnlyEligibleFilter] = useState<boolean>(false);
+
   const [isBonusModalOpen, setIsBonusModalOpen] = useState(false);
   const [bonusStudentId, setBonusStudentId] = useState('');
   const [bonusPoints, setBonusPoints] = useState(5);
@@ -59,6 +64,8 @@ export const PointsView: React.FC = () => {
     return [...rewards].sort((a, b) => a.threshold - b.threshold);
   }, [rewards]);
 
+  const lowestRewardThreshold = sortedRewards[0]?.threshold || 20;
+
   // Filter active students by branch
   const activeBranchStudents = useMemo(() => {
     return students.filter(s => {
@@ -68,7 +75,7 @@ export const PointsView: React.FC = () => {
     });
   }, [students, selectedBranchId]);
 
-  // خيارات الطلاب للبحث السريع في نافذة النقاط التشجيعية
+  // خيارات الطلاب للبحث السريع في نافذة النقاط التشجيعية (يعرض كل طلاب الفرع النشطين حتى لو رصيدهم 0)
   const studentSelectOptions: SearchableSelectOption[] = useMemo(() => {
     return activeBranchStudents.map(s => ({
       value: s.id,
@@ -77,14 +84,30 @@ export const PointsView: React.FC = () => {
     }));
   }, [activeBranchStudents, getStudentPoints]);
 
-  // Filter by search query & sort descending (Leaderboard)
+  // فلترة الجدول: بالبحث + بالحد الأدنى للنقاط + بالمستحقين للجوائز + الترتيب التنازلي
   const rankedStudents = useMemo(() => {
     const filtered = activeBranchStudents.filter(s => {
-      if (!searchQuery.trim()) return true;
-      return s.fullName.toLowerCase().includes(searchQuery.toLowerCase());
+      const pts = getStudentPoints(s.id);
+
+      // فلتر الحد الأدنى للنقاط (الافتراضي 1 لإخفاء أصحاب النقاط الصفرية)
+      if (pts < minPointsFilter) return false;
+
+      // فلتر المستحقين لجائزة فقط
+      if (onlyEligibleFilter && pts < lowestRewardThreshold) return false;
+
+      // فلتر البحث بالاسم
+      if (searchQuery.trim()) {
+        return s.fullName.toLowerCase().includes(searchQuery.toLowerCase());
+      }
+      return true;
     });
     return [...filtered].sort((a, b) => getStudentPoints(b.id) - getStudentPoints(a.id));
-  }, [activeBranchStudents, searchQuery, getStudentPoints]);
+  }, [activeBranchStudents, searchQuery, minPointsFilter, onlyEligibleFilter, lowestRewardThreshold, getStudentPoints]);
+
+  // إحصائية سريعة لعدد الطلاب الذين لديهم نقاط (> 0)
+  const studentsWithPointsCount = useMemo(() => {
+    return activeBranchStudents.filter(s => getStudentPoints(s.id) > 0).length;
+  }, [activeBranchStudents, getStudentPoints]);
 
   // فلترة سجل الجوائز المسلمة حسب الفرع المختار
   const branchGrants = useMemo(() => {
@@ -285,22 +308,91 @@ export const PointsView: React.FC = () => {
         </div>
       </div>
 
-      {/* Leaderboard Table */}
+      {/* Leaderboard Table with Smart Points Filters */}
       <div className="bg-[#FFFFFF] rounded-2xl border border-[#E8DCCF] overflow-hidden shadow-2xs">
-        <div className="p-4 bg-[#F6EEE4] border-b border-[#E8DCCF] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div>
-            <h3 className="text-xs font-bold text-[#4A2F18]">لوحة شرف وتنافس الطلاب (Leaderboard)</h3>
-            <p className="text-[11px] text-[#8C6D53]">رصيد النقاط الفعلي، وشريط التقدم نحو الجائزة، وخانة إجراء التسليم الفوري</p>
+        <div className="p-4 bg-[#F6EEE4] border-b border-[#E8DCCF] space-y-3">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h3 className="text-xs font-bold text-[#4A2F18]">
+                لوحة شرف وتنافس الطلاب ({rankedStudents.length} من أصل {studentsWithPointsCount} لديهم نقاط)
+              </h3>
+              <p className="text-[11px] text-[#8C6D53]">
+                يتم إخفاء الطلاب أصحاب الرصيد (0) تلقائياً للتركيز على المتفاعلين، ويمكنك الفلترة بأي حد للنقاط
+              </p>
+            </div>
+
+            <div className="relative">
+              <Search className="w-4 h-4 absolute right-3 top-2 text-[#8C6D53]" />
+              <input
+                type="text"
+                placeholder="بحث باسم الطالب..."
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                className="pl-3 pr-9 py-1.5 text-xs rounded-lg border border-[#E8DCCF] bg-[#FFFFFF] w-full sm:w-56"
+              />
+            </div>
           </div>
-          <div className="relative">
-            <Search className="w-4 h-4 absolute right-3 top-2 text-[#8C6D53]" />
-            <input
-              type="text"
-              placeholder="بحث باسم الطالب..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="pl-3 pr-9 py-1 text-xs rounded-lg border border-[#E8DCCF] bg-[#FFFFFF]"
-            />
+
+          {/* شريط الفلترة بالحد الأدنى للنقاط */}
+          <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[#E8DCCF]/70 text-[11px]">
+            <div className="flex items-center gap-1 font-bold text-[#4A2F18] ml-1">
+              <Filter className="w-3.5 h-3.5 text-[#8C6D53]" />
+              <span>حد النقاط:</span>
+            </div>
+
+            {[
+              { label: 'النشطون فقط (1+ نقطة)', value: 1 },
+              { label: '5+ نقاط', value: 5 },
+              { label: '10+ نقاط', value: 10 },
+              { label: '20+ نقطة', value: 20 },
+              { label: 'كل الطلاب (بمن فيهم 0)', value: 0 },
+            ].map(preset => (
+              <button
+                key={preset.value}
+                type="button"
+                onClick={() => {
+                  setMinPointsFilter(preset.value);
+                  setOnlyEligibleFilter(false);
+                }}
+                className={`px-2.5 py-1 rounded-lg font-bold transition cursor-pointer ${
+                  minPointsFilter === preset.value && !onlyEligibleFilter
+                    ? 'bg-[#4A2F18] text-white shadow-2xs'
+                    : 'bg-[#FFFFFF] text-[#6D4C3D] border border-[#E8DCCF] hover:bg-[#EADDCF]'
+                }`}
+              >
+                {preset.label}
+              </button>
+            ))}
+
+            {/* فلتر المستحقين لجائزة فقط */}
+            <button
+              type="button"
+              onClick={() => setOnlyEligibleFilter(prev => !prev)}
+              className={`px-2.5 py-1 rounded-lg font-bold transition cursor-pointer flex items-center gap-1 ${
+                onlyEligibleFilter
+                  ? 'bg-amber-600 text-white shadow-2xs'
+                  : 'bg-amber-50 text-amber-900 border border-amber-200 hover:bg-amber-100'
+              }`}
+            >
+              <Gift className="w-3 h-3" />
+              <span>المستحقون لجائزة فقط ({lowestRewardThreshold}+)</span>
+            </button>
+
+            {/* إدخال رقم مخصص للحد الأدنى */}
+            <div className="flex items-center gap-1.5 bg-[#FFFFFF] px-2.5 py-1 rounded-lg border border-[#E8DCCF] mr-auto">
+              <span className="text-[#8C6D53] font-bold">حد مخصص ≥</span>
+              <input
+                type="number"
+                min="0"
+                value={minPointsFilter}
+                onChange={(e) => {
+                  setMinPointsFilter(Math.max(0, Number(e.target.value)));
+                  setOnlyEligibleFilter(false);
+                }}
+                className="w-12 text-center font-black text-[#4A2F18] tabular-nums focus:outline-hidden bg-[#FBF8F5] rounded px-1"
+              />
+              <span className="text-[#8C6D53]">نقطة</span>
+            </div>
           </div>
         </div>
 
@@ -320,7 +412,9 @@ export const PointsView: React.FC = () => {
               {rankedStudents.length === 0 ? (
                 <tr>
                   <td colSpan={6} className="py-8 text-center text-[#8C6D53]">
-                    لا يوجد طلاب مطابقون للبحث.
+                    {studentsWithPointsCount === 0
+                      ? 'لا يوجد طلاب حصلوا على نقاط بعد (كل الطلاب رصيدهم 0 حالياً).'
+                      : 'لا يوجد طلاب يطابقون حد النقاط أو البحث المحدد.'}
                   </td>
                 </tr>
               ) : (
