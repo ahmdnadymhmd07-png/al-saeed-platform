@@ -92,7 +92,7 @@ export const PrintModal: React.FC<PrintModalProps> = ({ type, student, payment, 
           </div>
         </div>
 
-        {/* Printable Paper A4 Layout - تمت إضافة الـ id هنا لتمييزه للطباعة */}
+        {/* Printable Paper A4 Layout */}
         <div id="printable-area" className="p-6 sm:p-10 text-xs text-[#2C1810] space-y-6 max-h-[85vh] overflow-y-auto">
           
           {/* Header */}
@@ -248,17 +248,6 @@ export const PrintModal: React.FC<PrintModalProps> = ({ type, student, payment, 
                   )}
                 </tbody>
               </table>
-
-              <div className="pt-6 border-t border-[#4A2F18] flex items-center justify-between text-xs">
-                <div className="text-center">
-                  <span>مشرف الأمن والبوابة</span>
-                  <div className="h-10 border-b border-dotted border-[#8C6D53] w-32 mt-2" />
-                </div>
-                <div className="text-center">
-                  <span>اعتماد إدارة المدرسة</span>
-                  <div className="h-10 border-b border-dotted border-[#8C6D53] w-32 mt-2" />
-                </div>
-              </div>
             </div>
           )}
 
