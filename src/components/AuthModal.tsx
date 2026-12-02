@@ -1,7 +1,6 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
 import { 
-  Lock, 
   LogIn, 
   KeyRound, 
   CheckCircle2, 
@@ -9,16 +8,12 @@ import {
   ArrowRight, 
   ShieldCheck, 
   UserCheck, 
-  Phone, 
-  MessageCircle, 
   Eye, 
   EyeOff, 
   Sparkles,
   HelpCircle,
   Key,
-  RefreshCw,
-  Send,
-  Building2
+  MessageCircle
 } from 'lucide-react';
 import { User, UserRole } from '../types';
 
@@ -50,14 +45,22 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
   // Forgot Password State
   const [recoverySearch, setRecoverySearch] = useState('');
   const [selectedUserForRecovery, setSelectedUserForRecovery] = useState<User | null>(null);
-  const [recoveryStep, setRecoveryStep] = useState<1 | 2 | 3>(1); // 1: find account, 2: verify identity, 3: set new password
-  const [recoveryMethod, setRecoveryMethod] = useState<'manager_pin' | 'otp' | 'whatsapp_direct'>('manager_pin');
+  const [recoveryStep, setRecoveryStep] = useState<1 | 2 | 3>(1);
   const [managerPinInput, setManagerPinInput] = useState('');
-  const [otpGenerated, setOtpGenerated] = useState<string>('742891');
-  const [otpInput, setOtpInput] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [recoveryError, setRecoveryError] = useState<string | null>(null);
+
+  // إعادة تهيئة الرسائل عند فتح/إغلاق النافذة
+  useEffect(() => {
+    if (isOpen) {
+      setLoginError(null);
+      setSuccessMessage(null);
+      setRecoveryError(null);
+      setPasswordInput('');
+      setManagerPinInput('');
+    }
+  }, [isOpen]);
 
   if (!isOpen) return null;
 
@@ -69,8 +72,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
     board: 'عضو مجلس الإدارة'
   };
 
-  // Default Master Pin for school administration fallback (manager code)
-  const MASTER_ADMIN_PIN = '123456';
+  // كود اعتماد الإدارة (يمكنك تغييره من هنا أو ربطه بإعدادات النظام)
+  const MASTER_ADMIN_PIN = (settings as any)?.masterAdminPin || '202699';
 
   const handleLoginSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -92,26 +95,36 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
       return;
     }
 
-    // Check password if set on user, otherwise accept default demo logic
-    if (found.password && passwordInput && found.password !== passwordInput) {
-      setLoginError('كلمة المرور غير صحيحة. يمكنك النقر على «نسيت كلمة المرور؟» لاستعادتها فوراً.');
+    // التحقق الصارم من كلمة المرور (لا يُسمح بالدخول بكلمة مرور فارغة أو خاطئة)
+    const expectedPassword = found.password || '1234';
+    if (!passwordInput.trim() || passwordInput !== expectedPassword) {
+      setLoginError('كلمة المرور غير صحيحة. أدخل كلمة المرور الصحيحة أو اضغط على «نسيت كلمة المرور؟».');
       return;
     }
 
-    // Log in
     setCurrentUser(found);
-    setSuccessMessage(`مرحباً بك فضيلة ${found.fullName}! تم تسجيل الدخول بنجاح.`);
+    setSuccessMessage(`مرحباً بك ${found.fullName}! تم تسجيل الدخول بنجاح.`);
     setTimeout(() => {
       onClose();
-    }, 800);
+    }, 700);
+  };
+
+  // عند اختيار حساب من القائمة السريعة: نملأ اسم المستخدم ونطلب كلمة المرور للأمان
+  const handleSelectAccountForLogin = (user: User) => {
+    if (!user.active) {
+      setLoginError('هذا الحساب معطل حالياً.');
+      return;
+    }
+    setUsernameInput(user.username);
+    setPasswordInput('');
+    setLoginError(null);
+    setMode('login');
   };
 
   const handleStartRecovery = (user: User) => {
     setSelectedUserForRecovery(user);
     setRecoveryError(null);
-    // Generate fresh random 6-digit OTP
-    const code = Math.floor(100000 + Math.random() * 900000).toString();
-    setOtpGenerated(code);
+    setManagerPinInput('');
     setRecoveryStep(2);
   };
 
@@ -119,26 +132,18 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
     e.preventDefault();
     setRecoveryError(null);
 
-    if (recoveryMethod === 'manager_pin') {
-      if (managerPinInput.trim() !== MASTER_ADMIN_PIN) {
-        setRecoveryError('رمز اعتماد الإدارة غير صحيح. الرمز الافتراضي المعتمد هو: 123456 أو كود مدير المدرسة.');
-        return;
-      }
-      setRecoveryStep(3);
-    } else if (recoveryMethod === 'otp') {
-      if (otpInput.trim() !== otpGenerated) {
-        setRecoveryError('رمز التحقق غير متطابق. يرجى إدخال الرمز المكون من 6 أرقام بشكل صحيح.');
-        return;
-      }
-      setRecoveryStep(3);
+    if (managerPinInput.trim() !== MASTER_ADMIN_PIN) {
+      setRecoveryError('رمز اعتماد الإدارة غير صحيح. يرجى مراجعة المدير العام للحصول على كود التفويض.');
+      return;
     }
+    setRecoveryStep(3);
   };
 
-  const handleSetNewPassword = (e: React.FormEvent) => {
+  const handleSetNewPassword = async (e: React.FormEvent) => {
     e.preventDefault();
     setRecoveryError(null);
 
-    if (newPassword.length < 4) {
+    if (newPassword.trim().length < 4) {
       setRecoveryError('كلمة المرور يجب أن تتكون من 4 خانات على الأقل.');
       return;
     }
@@ -149,30 +154,32 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
     }
 
     if (selectedUserForRecovery) {
-      // Update in global app state and localStorage
-      updateUser(selectedUserForRecovery.id, { password: newPassword });
+      await updateUser(selectedUserForRecovery.id, { password: newPassword });
       
-      // Auto log in with the recovered account
       const updatedUser = { ...selectedUserForRecovery, password: newPassword };
       setCurrentUser(updatedUser);
 
-      setSuccessMessage(`تم بنجاح إعادة تعيين كلمة المرور للمستخدم (${selectedUserForRecovery.fullName}) وتفعيل الحساب!`);
+      setSuccessMessage(`تم إعادة تعيين كلمة المرور للمستخدم (${selectedUserForRecovery.fullName}) وتفعيل الحساب بنجاح!`);
       setTimeout(() => {
         onClose();
-      }, 1200);
+      }, 1000);
     }
   };
 
   const generateWhatsAppHelpUrl = (user: User) => {
-    const text = `السلام عليكم ورحمة الله وبركاته،\nإدارة مدرسة السعيد القرآنية الموقرة،\nأرجو التكرم بالمساعدة في إعادة تعيين كلمة المرور لحسابي:\nالاسم: ${user.fullName}\nاسم المستخدم: ${user.username}\nالهاتف المسجل: ${user.phone || 'غير مسجل'}\nوجزاكم الله خيراً.`;
-    return `https://wa.me/20${settings.phone?.replace(/[^0-9]/g, '') || '01012345678'}?text=${encodeURIComponent(text)}`;
+    const rawPhone = (settings.phone || '01012345678').replace(/\D/g, '');
+    const waPhone = rawPhone.startsWith('01') ? `2${rawPhone}` : rawPhone.startsWith('20') ? rawPhone : `20${rawPhone}`;
+    const text = `السلام عليكم ورحمة الله وبركاته،\nإدارة ${settings.schoolName} الموقرة،\nأرجو المساعدة في إعادة تعيين كلمة المرور لحسابي:\nالاسم: ${user.fullName}\nاسم المستخدم: ${user.username}\nالهاتف المسجل: ${user.phone || 'غير مسجل'}\nوجزاكم الله خيراً.`;
+    return `https://wa.me/${waPhone}?text=${encodeURIComponent(text)}`;
   };
+
+  const activeUsers = users.filter(u => u.active);
 
   return (
     <div className="fixed inset-0 z-50 bg-black/65 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
       <div className="bg-[#FFFFFF] w-full max-w-lg rounded-2xl border border-[#E8DCCF] shadow-2xl overflow-hidden my-6 transition-all duration-300">
         
-        {/* Luxury Islamic Brand Header */}
+        {/* Brand Header */}
         <div className="bg-gradient-to-l from-[#361E10] via-[#4A2F18] to-[#603A1F] p-5 text-white relative">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-3">
@@ -200,7 +207,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
                 <p className="text-[11px] text-[#D8C3AE] mt-0.5 font-medium">
                   {mode === 'login' && 'بوابة تسجيل الدخول الموحدة للنظام'}
                   {mode === 'forgot_password' && 'بوابة استعادة ونسيان كلمة المرور'}
-                  {mode === 'switch_account' && 'قائمة التبديل السريع بين حسابات النظام'}
+                  {mode === 'switch_account' && 'قائمة التبديل بين حسابات النظام'}
                 </p>
               </div>
             </div>
@@ -214,8 +221,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
             </button>
           </div>
 
-          {/* Sub Navigation Bar inside Modal */}
-          <div className="flex items-center gap-2 mt-4 pt-3 border-t border-white/10 text-xs">
+          {/* Sub Navigation Bar */}
+          <div className="flex flex-wrap items-center gap-2 mt-4 pt-3 border-t border-white/10 text-xs">
             <button
               type="button"
               onClick={() => { setMode('login'); setLoginError(null); }}
@@ -254,9 +261,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
         {/* Modal Body */}
         <div className="p-6 space-y-4 text-xs">
           
-          {/* Success Banner */}
           {successMessage && (
-            <div className="p-3.5 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl font-bold flex items-center gap-2.5 animate-in fade-in">
+            <div className="p-3.5 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl font-bold flex items-center gap-2.5">
               <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
               <span className="leading-snug">{successMessage}</span>
             </div>
@@ -269,20 +275,22 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
             <div className="space-y-4">
               
               {/* Active Session Info Pill */}
-              <div className="p-3 bg-[#FBF8F5] rounded-xl border border-[#E8DCCF] flex items-center justify-between">
-                <div className="flex items-center gap-2.5">
-                  <div className="w-8 h-8 rounded-full bg-[#4A2F18] text-[#D4AF37] flex items-center justify-center font-black text-xs">
-                    {currentUser.fullName.charAt(0)}
+              {currentUser && (
+                <div className="p-3 bg-[#FBF8F5] rounded-xl border border-[#E8DCCF] flex items-center justify-between">
+                  <div className="flex items-center gap-2.5">
+                    <div className="w-8 h-8 rounded-full bg-[#4A2F18] text-[#D4AF37] flex items-center justify-center font-black text-xs">
+                      {currentUser.fullName?.charAt(0) || 'م'}
+                    </div>
+                    <div>
+                      <span className="text-[10px] text-[#8C6D53] block">الحساب النشط حالياً بالجهاز:</span>
+                      <strong className="text-xs text-[#4A2F18]">{currentUser.fullName}</strong>
+                    </div>
                   </div>
-                  <div>
-                    <span className="text-[10px] text-[#8C6D53] block">الحساب النشط حالياً بالجهاز:</span>
-                    <strong className="text-xs text-[#4A2F18]">{currentUser.fullName}</strong>
-                  </div>
+                  <span className="text-[10px] font-bold bg-[#4A2F18] text-white px-2 py-0.5 rounded-md">
+                    {roleLabels[currentUser.role] || currentUser.role}
+                  </span>
                 </div>
-                <span className="text-[10px] font-bold bg-[#4A2F18] text-white px-2 py-0.5 rounded-md">
-                  {roleLabels[currentUser.role] || currentUser.role}
-                </span>
-              </div>
+              )}
 
               {loginError && (
                 <div className="p-3 bg-red-50 border border-red-200 text-red-700 rounded-xl font-bold flex items-center gap-2">
@@ -296,16 +304,14 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
                   <label className="block font-bold text-[#4A2F18] mb-1">
                     اسم المستخدم أو رقم الهاتف المسجل
                   </label>
-                  <div className="relative">
-                    <input
-                      type="text"
-                      value={usernameInput}
-                      onChange={(e) => setUsernameInput(e.target.value)}
-                      placeholder="مثال: admin أو finance أو رقم الهاتف"
-                      required
-                      className="w-full px-3.5 py-2.5 border border-[#E8DCCF] rounded-xl bg-[#FBF8F5] font-bold text-[#4A2F18] focus:outline-hidden focus:border-[#B9895B] focus:ring-1 focus:ring-[#B9895B]"
-                    />
-                  </div>
+                  <input
+                    type="text"
+                    value={usernameInput}
+                    onChange={(e) => setUsernameInput(e.target.value)}
+                    placeholder="أدخل اسم المستخدم أو رقم الهاتف"
+                    required
+                    className="w-full px-3.5 py-2.5 border border-[#E8DCCF] rounded-xl bg-[#FBF8F5] font-bold text-[#4A2F18] focus:outline-hidden focus:border-[#B9895B] focus:ring-1 focus:ring-[#B9895B]"
+                  />
                 </div>
 
                 <div>
@@ -333,6 +339,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
                       value={passwordInput}
                       onChange={(e) => setPasswordInput(e.target.value)}
                       placeholder="أدخل كلمة المرور الخاصة بك"
+                      required
                       className="w-full px-3.5 py-2.5 border border-[#E8DCCF] rounded-xl bg-[#FBF8F5] font-bold text-[#4A2F18] focus:outline-hidden focus:border-[#B9895B] focus:ring-1 focus:ring-[#B9895B]"
                     />
                     <button
@@ -354,33 +361,29 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
                 </button>
               </form>
 
-              {/* Fast Direct Switcher Section */}
+              {/* Quick Select Account (pre-fills username & requires password) */}
               <div className="pt-3 border-t border-[#E8DCCF]">
                 <div className="flex items-center justify-between mb-2">
                   <span className="font-bold text-[#8C6D53] text-[11px]">
-                    الدخول السريع بالحسابات المعرفة:
+                    اختر حساباً لتعبئة اسم المستخدم:
                   </span>
                   <button
                     type="button"
                     onClick={() => setMode('switch_account')}
-                    className="text-[11px] text-[#B9895B] font-bold hover:underline"
+                    className="text-[11px] text-[#B9895B] font-bold hover:underline cursor-pointer"
                   >
-                    عرض التفاصيل
+                    عرض الكل ({activeUsers.length})
                   </button>
                 </div>
 
                 <div className="grid grid-cols-2 gap-2">
-                  {users.slice(0, 4).map(u => (
+                  {activeUsers.slice(0, 4).map(u => (
                     <button
                       key={u.id}
                       type="button"
-                      onClick={() => {
-                        setCurrentUser(u);
-                        setSuccessMessage(`تم التحويل إلى: ${u.fullName}`);
-                        setTimeout(() => onClose(), 600);
-                      }}
+                      onClick={() => handleSelectAccountForLogin(u)}
                       className={`p-2 rounded-xl text-right transition border font-bold text-[11px] flex flex-col cursor-pointer ${
-                        currentUser.id === u.id
+                        usernameInput.toLowerCase() === u.username.toLowerCase()
                           ? 'bg-[#4A2F18] text-white border-[#4A2F18]'
                           : 'bg-[#FBF8F5] hover:bg-[#F6EEE4] text-[#4A2F18] border-[#E8DCCF]'
                       }`}
@@ -405,7 +408,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
               <div className="flex items-center justify-between px-2 text-[11px] font-bold text-[#8C6D53]">
                 <span className={recoveryStep >= 1 ? 'text-[#4A2F18] font-black' : ''}>1. تحديد الحساب</span>
                 <span className="text-gray-300">←</span>
-                <span className={recoveryStep >= 2 ? 'text-[#4A2F18] font-black' : ''}>2. التحقق من الهوية</span>
+                <span className={recoveryStep >= 2 ? 'text-[#4A2F18] font-black' : ''}>2. تفويض الإدارة</span>
                 <span className="text-gray-300">←</span>
                 <span className={recoveryStep >= 3 ? 'text-[#4A2F18] font-black' : ''}>3. تعيين كلمة المرور</span>
               </div>
@@ -438,7 +441,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
                   </div>
 
                   <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
-                    {users
+                    {activeUsers
                       .filter(u => {
                         if (!recoverySearch.trim()) return true;
                         const s = recoverySearch.toLowerCase();
@@ -471,140 +474,58 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
                 </div>
               )}
 
-              {/* STEP 2: VERIFICATION METHOD */}
+              {/* STEP 2: VERIFICATION BY MANAGER PIN */}
               {recoveryStep === 2 && selectedUserForRecovery && (
                 <div className="space-y-4">
-                  {/* Selected User Badge */}
                   <div className="p-3 bg-[#F6EEE4] rounded-xl border border-[#E8DCCF] flex items-center justify-between">
                     <div>
                       <span className="text-[10px] text-[#8C6D53] block">الحساب المستهدف للاستعادة:</span>
                       <strong className="text-xs text-[#4A2F18]">{selectedUserForRecovery.fullName}</strong>
-                      <span className="text-[10px] text-[#8C6D53] block">({roleLabels[selectedUserForRecovery.role] || selectedUserForRecovery.role}) • {selectedUserForRecovery.username}</span>
+                      <span className="text-[10px] text-[#8C6D53] block">
+                        ({roleLabels[selectedUserForRecovery.role] || selectedUserForRecovery.role}) • {selectedUserForRecovery.username}
+                      </span>
                     </div>
                     <button
                       type="button"
                       onClick={() => setRecoveryStep(1)}
-                      className="text-[11px] font-bold text-[#B9895B] hover:underline"
+                      className="text-[11px] font-bold text-[#B9895B] hover:underline cursor-pointer"
                     >
                       تغيير
                     </button>
                   </div>
 
-                  {/* Method Choice Tabs */}
-                  <div className="grid grid-cols-2 gap-2 text-[11px]">
-                    <button
-                      type="button"
-                      onClick={() => { setRecoveryMethod('manager_pin'); setRecoveryError(null); }}
-                      className={`p-2.5 rounded-xl border font-bold text-center transition cursor-pointer ${
-                        recoveryMethod === 'manager_pin'
-                          ? 'bg-[#4A2F18] text-white border-[#4A2F18]'
-                          : 'bg-[#FBF8F5] text-[#4A2F18] border-[#E8DCCF]'
-                      }`}
-                    >
-                      <ShieldCheck className="w-4 h-4 mx-auto mb-1 text-[#D4AF37]" />
-                      <span>كود اعتماد الإدارة الفوري</span>
-                    </button>
+                  <form onSubmit={handleVerifyIdentity} className="space-y-3 p-3.5 bg-[#FBF8F5] rounded-xl border border-[#E8DCCF]">
+                    <div>
+                      <label className="block font-bold text-[#4A2F18] mb-1">
+                        رمز اعتماد مدير المدرسة (Master PIN)
+                      </label>
+                      <p className="text-[10px] text-[#8C6D53] mb-2">
+                        يقوم مدير المدرسة أو المشرف العام بإدخال رمز التفويض السري لتخويل إعادة تعيين كلمة المرور:
+                      </p>
+                      <input
+                        type="password"
+                        value={managerPinInput}
+                        onChange={(e) => setManagerPinInput(e.target.value)}
+                        placeholder="••••••"
+                        required
+                        className="w-full px-3.5 py-2.5 border border-[#E8DCCF] rounded-xl bg-white font-mono text-center tracking-widest text-lg font-bold text-[#4A2F18]"
+                      />
+                    </div>
 
                     <button
-                      type="button"
-                      onClick={() => { setRecoveryMethod('otp'); setRecoveryError(null); }}
-                      className={`p-2.5 rounded-xl border font-bold text-center transition cursor-pointer ${
-                        recoveryMethod === 'otp'
-                          ? 'bg-[#4A2F18] text-white border-[#4A2F18]'
-                          : 'bg-[#FBF8F5] text-[#4A2F18] border-[#E8DCCF]'
-                      }`}
+                      type="submit"
+                      className="w-full py-2.5 bg-[#4A2F18] hover:bg-[#361E10] text-white font-bold rounded-xl transition cursor-pointer flex items-center justify-center gap-1.5 shadow-xs"
                     >
-                      <Phone className="w-4 h-4 mx-auto mb-1 text-[#D4AF37]" />
-                      <span>رمز التحقق بالهاتف / OTP</span>
+                      <Key className="w-4 h-4 text-[#D4AF37]" />
+                      <span>تحقق واعتماد إعادة التعيين</span>
                     </button>
-                  </div>
-
-                  {/* Option A: Master Admin Pin */}
-                  {recoveryMethod === 'manager_pin' && (
-                    <form onSubmit={handleVerifyIdentity} className="space-y-3 p-3.5 bg-[#FBF8F5] rounded-xl border border-[#E8DCCF]">
-                      <div>
-                        <label className="block font-bold text-[#4A2F18] mb-1">
-                          رمز اعتماد مدير المدرسة (Master PIN)
-                        </label>
-                        <p className="text-[10px] text-[#8C6D53] mb-2">
-                          يقوم مدير المدرسة أو المشرف العام بإدخال رمز الحماية المعتمد لتخويل الموظف فورياً (الرمز الافتراضي: 123456):
-                        </p>
-                        <input
-                          type="password"
-                          value={managerPinInput}
-                          onChange={(e) => setManagerPinInput(e.target.value)}
-                          placeholder="أدخل كود الأمان 123456"
-                          required
-                          className="w-full px-3.5 py-2.5 border border-[#E8DCCF] rounded-xl bg-white font-mono text-center tracking-widest text-lg font-bold text-[#4A2F18]"
-                        />
-                      </div>
-
-                      <button
-                        type="submit"
-                        className="w-full py-2.5 bg-[#4A2F18] hover:bg-[#361E10] text-white font-bold rounded-xl transition cursor-pointer flex items-center justify-center gap-1.5 shadow-xs"
-                      >
-                        <Key className="w-4 h-4 text-[#D4AF37]" />
-                        <span>تحقق واعتماد إعادة التعيين</span>
-                      </button>
-                    </form>
-                  )}
-
-                  {/* Option B: OTP Verification */}
-                  {recoveryMethod === 'otp' && (
-                    <form onSubmit={handleVerifyIdentity} className="space-y-3 p-3.5 bg-[#FBF8F5] rounded-xl border border-[#E8DCCF]">
-                      <div>
-                        <div className="flex items-center justify-between mb-1">
-                          <label className="font-bold text-[#4A2F18]">
-                            رمز التحقق المؤقت (OTP)
-                          </label>
-                          <span className="text-[10px] font-mono bg-amber-100 text-amber-900 px-2 py-0.5 rounded-md font-bold">
-                            الرمز المولد: {otpGenerated}
-                          </span>
-                        </div>
-                        <p className="text-[10px] text-[#8C6D53] mb-2">
-                          تم توليد رمز تحقق مخصص لرقم هاتف الموظف المسجل ({selectedUserForRecovery.phone || '01012345671'}). أدخل الرمز للمتابعة:
-                        </p>
-                        <input
-                          type="text"
-                          value={otpInput}
-                          onChange={(e) => setOtpInput(e.target.value)}
-                          placeholder="أدخل 6 أرقام للرمز"
-                          required
-                          className="w-full px-3.5 py-2.5 border border-[#E8DCCF] rounded-xl bg-white font-mono text-center tracking-widest text-lg font-bold text-[#4A2F18]"
-                        />
-                      </div>
-
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const code = Math.floor(100000 + Math.random() * 900000).toString();
-                            setOtpGenerated(code);
-                            setOtpInput('');
-                          }}
-                          className="px-3 py-2 bg-[#F6EEE4] hover:bg-[#EADDCF] text-[#4A2F18] font-bold rounded-xl text-xs cursor-pointer flex items-center gap-1"
-                          title="توليد كود جديد"
-                        >
-                          <RefreshCw className="w-3.5 h-3.5" />
-                          <span>تجديد الكود</span>
-                        </button>
-
-                        <button
-                          type="submit"
-                          className="flex-1 py-2.5 bg-[#4A2F18] hover:bg-[#361E10] text-white font-bold rounded-xl transition cursor-pointer flex items-center justify-center gap-1.5 shadow-xs"
-                        >
-                          <CheckCircle2 className="w-4 h-4 text-[#D4AF37]" />
-                          <span>تأكيد الرمز والمتابعة</span>
-                        </button>
-                      </div>
-                    </form>
-                  )}
+                  </form>
 
                   {/* WhatsApp Support Direct Link */}
-                  <div className="p-3 bg-emerald-50/70 border border-emerald-200 rounded-xl flex items-center justify-between">
+                  <div className="p-3 bg-emerald-50/70 border border-emerald-200 rounded-xl flex items-center justify-between gap-2">
                     <div>
-                      <strong className="text-[11px] text-emerald-950 block">هل تواجه صعوبة في الاستعادة؟</strong>
-                      <span className="text-[10px] text-emerald-800">راسل إدارة المدرسة مباشرة عبر واتساب بطلب رسمي</span>
+                      <strong className="text-[11px] text-emerald-950 block">لا تملك كود التفويض؟</strong>
+                      <span className="text-[10px] text-emerald-800">اطلب إعادة تعيين كلمة المرور من إدارة المدرسة عبر واتساب</span>
                     </div>
                     <a
                       href={generateWhatsAppHelpUrl(selectedUserForRecovery)}
@@ -616,7 +537,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
                       <span>مراسلة الإدارة</span>
                     </a>
                   </div>
-
                 </div>
               )}
 
@@ -626,8 +546,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
                   <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl flex items-center gap-2 text-emerald-800">
                     <ShieldCheck className="w-5 h-5 text-emerald-600 shrink-0" />
                     <div>
-                      <strong className="text-xs block">تم التحقق من هوية الحساب بنجاح!</strong>
-                      <span className="text-[10px]">يمكنك الآن إدخال كلمة المرور الجديدة لحساب: <strong>{selectedUserForRecovery.fullName}</strong></span>
+                      <strong className="text-xs block">تم التحقق من التفويض بنجاح!</strong>
+                      <span className="text-[10px]">أدخل كلمة المرور الجديدة لحساب: <strong>{selectedUserForRecovery.fullName}</strong></span>
                     </div>
                   </div>
 
@@ -639,7 +559,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
                       type="password"
                       value={newPassword}
                       onChange={(e) => setNewPassword(e.target.value)}
-                      placeholder="أدخل كلمة مرور قوية"
+                      placeholder="أدخل كلمة مرور قوية (4 خانات على الأقل)"
                       required
                       className="w-full px-3.5 py-2.5 border border-[#E8DCCF] rounded-xl bg-[#FBF8F5] font-bold text-[#4A2F18] focus:border-[#B9895B]"
                     />
@@ -664,7 +584,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
                     className="w-full py-2.5 bg-gradient-to-l from-emerald-700 to-emerald-800 hover:from-emerald-800 hover:to-emerald-900 text-white font-extrabold rounded-xl transition cursor-pointer flex items-center justify-center gap-2 shadow-sm text-xs"
                   >
                     <CheckCircle2 className="w-4 h-4 text-emerald-200" />
-                    <span>حفظ كلمة المرور وتعيينها فوراً</span>
+                    <span>حفظ كلمة المرور وتفعيلها فوراً</span>
                   </button>
                 </form>
               )}
@@ -678,20 +598,16 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
           {mode === 'switch_account' && (
             <div className="space-y-3">
               <p className="text-[11px] text-[#8C6D53]">
-                اختر الحساب المطلوب للتبديل الفوري ومباشرة المهام الإدارية والتربوية:
+                اختر الحساب المطلوب لتعبئة بيانات الدخول وإدخال كلمة المرور الخاصة به:
               </p>
 
               <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
-                {users.map(u => {
-                  const isActive = currentUser.id === u.id;
+                {activeUsers.map(u => {
+                  const isActive = currentUser?.id === u.id;
                   return (
                     <div
                       key={u.id}
-                      onClick={() => {
-                        setCurrentUser(u);
-                        setSuccessMessage(`تم التبديل بنجاح إلى: ${u.fullName}`);
-                        setTimeout(() => onClose(), 600);
-                      }}
+                      onClick={() => handleSelectAccountForLogin(u)}
                       className={`p-3 rounded-xl border transition cursor-pointer flex items-center justify-between ${
                         isActive
                           ? 'bg-[#4A2F18] text-white border-[#4A2F18] shadow-sm'
@@ -718,7 +634,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
                         </span>
                       ) : (
                         <span className="text-[10px] text-[#B9895B] font-bold">
-                          تبديل
+                          تسجيل الدخول
                         </span>
                       )}
                     </div>
