@@ -1,43 +1,43 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { useApp } from '../context/AppContext';
 import { User, UserRole } from '../types';
 import { 
-  Settings as SettingsIcon, 
   Save, 
   Download, 
   Upload, 
   RotateCcw, 
-  History, 
-  ShieldAlert, 
   CheckCircle2, 
-  MessageSquare,
   FileText,
   Users,
   UserPlus,
   Edit3,
   Trash2,
-  Lock,
-  Building2,
   Sliders,
   Eye,
   Stamp,
-  Printer,
-  Key,
-  ShieldCheck,
-  CheckSquare,
-  Square,
   Sparkles,
   Info,
   Database,
   RefreshCw,
   Copy,
   Check,
-  Image as ImageIcon
+  ShieldAlert
 } from 'lucide-react';
 
 import { getSupabaseDetails, testSupabaseConnection } from '../lib/supabase';
 import { SUPABASE_SQL_SCHEMA } from '../lib/supabaseSchemaCode';
 import { OFFICIAL_SCHOOL_LOGO } from '../data/initialData';
+
+type SettingsTab =
+  | 'users'
+  | 'database'
+  | 'report_template'
+  | 'discipline_rules'
+  | 'general'
+  | 'fees'
+  | 'templates'
+  | 'audit'
+  | 'backup';
 
 export const SettingsView: React.FC = () => {
   const { 
@@ -81,15 +81,34 @@ export const SettingsView: React.FC = () => {
     teachers
   } = useApp();
 
-  const isSystemOwner = currentUser.role === 'admin';
+  // الصلاحية الإدارية الكاملة
+  const isAdmin = currentUser?.role === 'admin';
+  // صاحب النظام / المدير التقني الرئيسي (للتبويبات التقنية الحساسة جداً مثل Supabase وتفريغ البيانات)
+  const isPrimaryTechAdmin =
+    isAdmin && (currentUser?.id === 'u1' || currentUser?.username?.toLowerCase() === 'admin');
 
-  type SettingsTab = 'users' | 'database' | 'report_template' | 'discipline_rules' | 'general' | 'fees' | 'templates' | 'audit' | 'backup';
-  const [activeTab, setActiveTab] = useState<SettingsTab>('users');
+  const [activeTab, setActiveTab] = useState<SettingsTab>(isAdmin ? 'users' : 'general');
   const [localSettings, setLocalSettings] = useState(settings);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [dbSyncLoading, setDbSyncLoading] = useState(false);
   const [dbNotice, setDbNotice] = useState<string | null>(null);
   const [copiedSchema, setCopiedSchema] = useState(false);
+
+  // تحديث الإعدادات المحلية عند تغير الإعدادات المحملة من السحابة
+  useEffect(() => {
+    setLocalSettings(settings);
+  }, [settings]);
+
+  // منع بقاء غير الأدمن على تبويب محظور عند تبديل الحساب
+  useEffect(() => {
+    const adminOnlyTabs: SettingsTab[] = ['users', 'database', 'audit', 'backup'];
+    if (!isAdmin && adminOnlyTabs.includes(activeTab)) {
+      setActiveTab('general');
+    }
+    if (!isPrimaryTechAdmin && activeTab === 'database') {
+      setActiveTab(isAdmin ? 'users' : 'general');
+    }
+  }, [isAdmin, isPrimaryTechAdmin, activeTab]);
 
   // User Management State
   const [isAddUserModalOpen, setIsAddUserModalOpen] = useState(false);
@@ -120,7 +139,7 @@ export const SettingsView: React.FC = () => {
   const [editAllowedModules, setEditAllowedModules] = useState<string[]>([]);
   const [editActive, setEditActive] = useState(true);
 
-  const availableModules: { id: string; label: string; desc: string }[] = [
+  const availableModules: { id: string; label: string; desc: string }[] = useMemo(() => [
     { id: 'dashboard', label: 'لوحة التحكم والإحصائيات', desc: 'متابعة المؤشرات العامة ومعدلات الحضور والإيراد' },
     { id: 'branches', label: 'إدارة الفروع والمقارنة', desc: 'بيانات الفروع وسعتها ومقارنة الأداء' },
     { id: 'students', label: 'شؤون الطلاب والتقديم', desc: 'تسجيل الطلاب، تعديل البيانات، وتسجيل الانقطاع' },
@@ -131,8 +150,8 @@ export const SettingsView: React.FC = () => {
     { id: 'discipline', label: 'شؤون الانضباط والمنع', desc: 'متابعة استدعاءات أولياء الأمور وغرامات الغياب والتسويات' },
     { id: 'whatsapp', label: 'رسائل وإشعارات واتساب', desc: 'إرسال التنبيهات الميدانية لأولياء الأمور' },
     { id: 'reports', label: 'التقارير والكشوفات الرسمية', desc: 'طباعة كشف البوابة، تقارير الحلقات، وسجل الشرف' },
-    { id: 'settings', label: 'إعدادات النظام واللائحة', desc: 'إدارة المستخدمين، قالب التقارير، والنسخ الاحتياطي' },
-  ];
+    { id: 'settings', label: 'إعدادات النظام واللائحة', desc: 'إدارة اللوائح، قالب التقارير، وقوالب الرسائل' },
+  ], []);
 
   const getDefaultModulesForRole = (role: UserRole): string[] => {
     switch (role) {
@@ -251,6 +270,7 @@ export const SettingsView: React.FC = () => {
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+    URL.revokeObjectURL(url);
   };
 
   const handleFileRestore = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -270,6 +290,8 @@ export const SettingsView: React.FC = () => {
     reader.readAsText(file);
   };
 
+  const supabaseDetails = getSupabaseDetails();
+
   return (
     <div className="space-y-6">
       
@@ -279,23 +301,29 @@ export const SettingsView: React.FC = () => {
           <div>
             <h2 className="text-base font-bold text-[#4A2F18]">إعدادات النظام، الصلاحيات وقالب التقارير</h2>
             <p className="text-xs text-[#8C6D53]">
-              إدارة حسابات العاملين وتحديد الفروع المسموحة، تخصيص قالب الطباعة، وضبط لوائح الانضباط والرسوم
+              تخصيص قالب الطباعة، ضبط لوائح الانضباط والرسوم، {isAdmin ? 'وإدارة حسابات العاملين والنظام التقني' : 'وقوالب الرسائل'}
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-1 bg-[#F6EEE4] p-1 rounded-xl text-xs font-bold">
-            <button
-              onClick={() => setActiveTab('users')}
-              className={`px-3 py-1.5 rounded-lg transition cursor-pointer flex items-center gap-1.5 ${
-                activeTab === 'users' ? 'bg-[#4A2F18] text-white shadow-xs' : 'text-[#6D4C3D] hover:text-[#4A2F18]'
-              }`}
-            >
-              <Users className="w-3.5 h-3.5" />
-              <span>حسابات العاملين والصلاحيات</span>
-            </button>
-
-            {isSystemOwner && (
+            {/* تبويب حسابات العاملين — للأدمن فقط */}
+            {isAdmin && (
               <button
+                type="button"
+                onClick={() => setActiveTab('users')}
+                className={`px-3 py-1.5 rounded-lg transition cursor-pointer flex items-center gap-1.5 ${
+                  activeTab === 'users' ? 'bg-[#4A2F18] text-white shadow-xs' : 'text-[#6D4C3D] hover:text-[#4A2F18]'
+                }`}
+              >
+                <Users className="w-3.5 h-3.5" />
+                <span>حسابات العاملين والصلاحيات</span>
+              </button>
+            )}
+
+            {/* تبويب قاعدة البيانات التقني — لصاحب النظام التقني فقط */}
+            {isPrimaryTechAdmin && (
+              <button
+                type="button"
                 onClick={() => setActiveTab('database')}
                 className={`px-3 py-1.5 rounded-lg transition cursor-pointer flex items-center gap-1.5 ${
                   activeTab === 'database' ? 'bg-[#4A2F18] text-white shadow-xs' : 'text-[#6D4C3D] hover:text-[#4A2F18]'
@@ -309,6 +337,7 @@ export const SettingsView: React.FC = () => {
             )}
 
             <button
+              type="button"
               onClick={() => setActiveTab('report_template')}
               className={`px-3 py-1.5 rounded-lg transition cursor-pointer flex items-center gap-1.5 ${
                 activeTab === 'report_template' ? 'bg-[#4A2F18] text-white shadow-xs' : 'text-[#6D4C3D] hover:text-[#4A2F18]'
@@ -319,6 +348,7 @@ export const SettingsView: React.FC = () => {
             </button>
 
             <button
+              type="button"
               onClick={() => setActiveTab('discipline_rules')}
               className={`px-3 py-1.5 rounded-lg transition cursor-pointer flex items-center gap-1.5 ${
                 activeTab === 'discipline_rules' ? 'bg-[#4A2F18] text-white shadow-xs' : 'text-[#6D4C3D] hover:text-[#4A2F18]'
@@ -329,6 +359,7 @@ export const SettingsView: React.FC = () => {
             </button>
 
             <button
+              type="button"
               onClick={() => setActiveTab('general')}
               className={`px-3 py-1.5 rounded-lg transition cursor-pointer ${
                 activeTab === 'general' ? 'bg-[#4A2F18] text-white shadow-xs' : 'text-[#6D4C3D] hover:text-[#4A2F18]'
@@ -338,6 +369,7 @@ export const SettingsView: React.FC = () => {
             </button>
 
             <button
+              type="button"
               onClick={() => setActiveTab('fees')}
               className={`px-3 py-1.5 rounded-lg transition cursor-pointer ${
                 activeTab === 'fees' ? 'bg-[#4A2F18] text-white shadow-xs' : 'text-[#6D4C3D] hover:text-[#4A2F18]'
@@ -347,6 +379,7 @@ export const SettingsView: React.FC = () => {
             </button>
 
             <button
+              type="button"
               onClick={() => setActiveTab('templates')}
               className={`px-3 py-1.5 rounded-lg transition cursor-pointer ${
                 activeTab === 'templates' ? 'bg-[#4A2F18] text-white shadow-xs' : 'text-[#6D4C3D] hover:text-[#4A2F18]'
@@ -355,23 +388,31 @@ export const SettingsView: React.FC = () => {
               قوالب واتساب
             </button>
 
-            <button
-              onClick={() => setActiveTab('audit')}
-              className={`px-3 py-1.5 rounded-lg transition cursor-pointer ${
-                activeTab === 'audit' ? 'bg-[#4A2F18] text-white shadow-xs' : 'text-[#6D4C3D] hover:text-[#4A2F18]'
-              }`}
-            >
-              سجل الرقابة (Audit)
-            </button>
+            {/* تبويب سجل الرقابة — للأدمن فقط */}
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={() => setActiveTab('audit')}
+                className={`px-3 py-1.5 rounded-lg transition cursor-pointer ${
+                  activeTab === 'audit' ? 'bg-[#4A2F18] text-white shadow-xs' : 'text-[#6D4C3D] hover:text-[#4A2F18]'
+                }`}
+              >
+                سجل الرقابة (Audit)
+              </button>
+            )}
 
-            <button
-              onClick={() => setActiveTab('backup')}
-              className={`px-3 py-1.5 rounded-lg transition cursor-pointer ${
-                activeTab === 'backup' ? 'bg-[#4A2F18] text-white shadow-xs' : 'text-[#6D4C3D] hover:text-[#4A2F18]'
-              }`}
-            >
-              النسخ الاحتياطي
-            </button>
+            {/* تبويب النسخ الاحتياطي وتفريغ البيانات — للأدمن فقط */}
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={() => setActiveTab('backup')}
+                className={`px-3 py-1.5 rounded-lg transition cursor-pointer ${
+                  activeTab === 'backup' ? 'bg-[#4A2F18] text-white shadow-xs' : 'text-[#6D4C3D] hover:text-[#4A2F18]'
+                }`}
+              >
+                النسخ الاحتياطي
+              </button>
+            )}
           </div>
         </div>
       </div>
@@ -383,8 +424,8 @@ export const SettingsView: React.FC = () => {
         </div>
       )}
 
-      {/* TAB 1: USERS */}
-      {activeTab === 'users' && (
+      {/* TAB 1: USERS (ADMIN ONLY) */}
+      {activeTab === 'users' && isAdmin && (
         <div className="space-y-6">
           <div className="bg-[#FFFFFF] p-5 rounded-2xl border border-[#E8DCCF] shadow-2xs flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
             <div>
@@ -396,6 +437,7 @@ export const SettingsView: React.FC = () => {
             </div>
 
             <button
+              type="button"
               onClick={() => {
                 setNewFullName('');
                 setNewUsername('');
@@ -427,7 +469,7 @@ export const SettingsView: React.FC = () => {
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             {users.map(user => {
-              const isCurrent = currentUser.id === user.id;
+              const isCurrent = currentUser?.id === user.id;
               const hasAllBranches = user.branchIds.includes('all');
               const assignedBranches = branches.filter(b => user.branchIds.includes(b.id));
 
@@ -513,6 +555,7 @@ export const SettingsView: React.FC = () => {
 
                   <div className="pt-4 mt-4 border-t border-[#E8DCCF] flex items-center justify-between gap-2">
                     <button
+                      type="button"
                       onClick={() => setCurrentUser(user)}
                       disabled={isCurrent || !user.active}
                       className={`px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1 cursor-pointer ${
@@ -527,6 +570,7 @@ export const SettingsView: React.FC = () => {
 
                     <div className="flex items-center gap-1">
                       <button
+                        type="button"
                         onClick={() => handleOpenEditUser(user)}
                         className="p-1.5 rounded-lg bg-[#F6EEE4] hover:bg-[#EADDCF] text-[#4A2F18] transition cursor-pointer"
                         title="تعديل بيانات الحساب والصلاحيات"
@@ -536,6 +580,7 @@ export const SettingsView: React.FC = () => {
 
                       {users.length > 1 && user.id !== 'u1' && (
                         <button
+                          type="button"
                           onClick={() => {
                             if (window.confirm(`هل أنت متأكد من حذف حساب (${user.fullName})؟`)) {
                               deleteUser(user.id);
@@ -1044,9 +1089,13 @@ export const SettingsView: React.FC = () => {
                     type="number"
                     value={plan.monthlyAmount}
                     onChange={(e) => {
-                      const updated = [...localSettings.feePlans];
-                      updated[idx].monthlyAmount = Number(e.target.value);
-                      setLocalSettings(prev => ({ ...prev, feePlans: updated }));
+                      const val = Number(e.target.value);
+                      setLocalSettings(prev => ({
+                        ...prev,
+                        feePlans: prev.feePlans.map((p, i) =>
+                          i === idx ? { ...p, monthlyAmount: val } : p
+                        )
+                      }));
                     }}
                     className="w-24 px-2.5 py-1.5 rounded-lg border border-[#E8DCCF] bg-white font-bold tabular-nums text-left"
                   />
@@ -1139,8 +1188,8 @@ export const SettingsView: React.FC = () => {
         </div>
       )}
 
-      {/* TAB 7: AUDIT LOG */}
-      {activeTab === 'audit' && (
+      {/* TAB 7: AUDIT LOG (ADMIN ONLY) */}
+      {activeTab === 'audit' && isAdmin && (
         <div className="bg-[#FFFFFF] rounded-2xl border border-[#E8DCCF] overflow-hidden shadow-2xs">
           <div className="p-4 bg-[#F6EEE4] border-b border-[#E8DCCF] flex items-center justify-between">
             <h3 className="text-xs font-bold text-[#4A2F18]">سجل العمليات الحساسة والرقابة الإدارية (Audit Log)</h3>
@@ -1150,28 +1199,34 @@ export const SettingsView: React.FC = () => {
           </div>
 
           <div className="divide-y divide-[#E8DCCF] max-h-96 overflow-y-auto">
-            {auditLogs.map(log => (
-              <div key={log.id} className="p-3.5 flex items-start justify-between gap-4 text-xs hover:bg-[#FDFBF9]">
-                <div>
-                  <div className="flex items-center gap-2">
-                    <span className="font-bold text-[#4A2F18]">{log.action}</span>
-                    <span className="text-[10px] bg-[#F6EEE4] text-[#8C6D53] px-2 py-0.5 rounded font-bold">
-                      بواسطة: {log.userName}
-                    </span>
-                  </div>
-                  <p className="text-[11px] text-[#8C6D53] mt-1">{log.details}</p>
-                </div>
-                <span className="text-[10px] text-[#8C6D53] tabular-nums shrink-0">
-                  {new Date(log.timestamp).toLocaleString('ar-EG')}
-                </span>
+            {auditLogs.length === 0 ? (
+              <div className="p-8 text-center text-xs text-[#8C6D53]">
+                لا توجد عمليات مسجلة في سجل الرقابة بعد.
               </div>
-            ))}
+            ) : (
+              auditLogs.map(log => (
+                <div key={log.id} className="p-3.5 flex items-start justify-between gap-4 text-xs hover:bg-[#FDFBF9]">
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <span className="font-bold text-[#4A2F18]">{log.action}</span>
+                      <span className="text-[10px] bg-[#F6EEE4] text-[#8C6D53] px-2 py-0.5 rounded font-bold">
+                        بواسطة: {log.userName}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-[#8C6D53] mt-1">{log.details}</p>
+                  </div>
+                  <span className="text-[10px] text-[#8C6D53] tabular-nums shrink-0">
+                    {new Date(log.timestamp).toLocaleString('ar-EG')}
+                  </span>
+                </div>
+              ))
+            )}
           </div>
         </div>
       )}
 
-      {/* TAB 8: BACKUP */}
-      {activeTab === 'backup' && (
+      {/* TAB 8: BACKUP (ADMIN ONLY) */}
+      {activeTab === 'backup' && isAdmin && (
         <div className="bg-[#FFFFFF] p-6 rounded-2xl border border-[#E8DCCF] shadow-2xs space-y-6 text-xs">
           <div>
             <h3 className="text-sm font-bold text-[#4A2F18]">النسخ الاحتياطي الشامل واستعادة النظام</h3>
@@ -1180,7 +1235,7 @@ export const SettingsView: React.FC = () => {
             </p>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div className="p-4 rounded-xl border border-[#E8DCCF] bg-[#F6EEE4] flex flex-col justify-between">
               <div>
                 <h4 className="font-bold text-xs text-[#4A2F18] flex items-center gap-1.5">
@@ -1192,6 +1247,7 @@ export const SettingsView: React.FC = () => {
                 </p>
               </div>
               <button
+                type="button"
                 onClick={handleDownloadBackup}
                 className="mt-4 w-full py-2 bg-[#4A2F18] hover:bg-[#382312] text-white rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer"
               >
@@ -1220,57 +1276,64 @@ export const SettingsView: React.FC = () => {
               </label>
             </div>
 
-            <div className="p-4 rounded-xl border border-red-200 bg-red-50 flex flex-col justify-between">
-              <div>
-                <h4 className="font-bold text-xs text-red-900 flex items-center gap-1.5">
-                  <RotateCcw className="w-4 h-4 text-red-700" />
-                  <span>إعادة تهيئة البيانات التجريبية</span>
-                </h4>
-                <p className="text-[11px] text-red-800 mt-1">
-                  مسح التعديلات واستعادة البيانات الأولية الافتراضية مع الاحتفاظ بالقوالب.
-                </p>
-              </div>
-              <button
-                onClick={() => {
-                  if (window.confirm('تحذير: هل أنت متأكد من إعادة تعيين البيانات للوضع النموذجي؟')) {
-                    resetToDemoData();
-                    alert('تمت استعادة البيانات النموذجية الافتراضية بنجاح.');
-                  }
-                }}
-                className="mt-4 w-full py-2 bg-red-700 hover:bg-red-800 text-white rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer"
-              >
-                <span>إعادة ضبط البيانات</span>
-              </button>
-            </div>
+            {/* أدوات التصفير وإعادة الضبط الخطرة — لصاحب النظام التقني فقط */}
+            {isPrimaryTechAdmin && (
+              <>
+                <div className="p-4 rounded-xl border border-red-200 bg-red-50 flex flex-col justify-between">
+                  <div>
+                    <h4 className="font-bold text-xs text-red-900 flex items-center gap-1.5">
+                      <ShieldAlert className="w-4 h-4 text-red-700" />
+                      <span>إعادة تهيئة البيانات التجريبية (تقني)</span>
+                    </h4>
+                    <p className="text-[11px] text-red-800 mt-1">
+                      مسح التعديلات واستعادة البيانات الأولية الافتراضية مع الاحتفاظ بالقوالب.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (window.confirm('تحذير: هل أنت متأكد من إعادة تعيين البيانات للوضع النموذجي؟')) {
+                        resetToDemoData();
+                        alert('تمت استعادة البيانات النموذجية الافتراضية بنجاح.');
+                      }
+                    }}
+                    className="mt-4 w-full py-2 bg-red-700 hover:bg-red-800 text-white rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <span>إعادة ضبط البيانات</span>
+                  </button>
+                </div>
 
-            <div className="p-4 rounded-xl border border-amber-300 bg-amber-50 flex flex-col justify-between">
-              <div>
-                <h4 className="font-bold text-xs text-amber-950 flex items-center gap-1.5">
-                  <RotateCcw className="w-4 h-4 text-amber-700" />
-                  <span>تفريغ وحذف كافة البيانات الوهمية</span>
-                </h4>
-                <p className="text-[11px] text-amber-900 mt-1 leading-relaxed">
-                  حذف أي طلاب أو حضور أو سجلات وهمية متبقية لتكون المنصة نظيفة وجاهزة لإدخال بياناتك الحقيقية.
-                </p>
-              </div>
-              <button
-                onClick={() => {
-                  if (window.confirm('هل أنت متأكد من رغبتك في حذف وتفريغ كافة البيانات الوهمية؟')) {
-                    clearMockData();
-                    alert('تم تفريغ كافة البيانات الوهمية بنجاح!');
-                  }
-                }}
-                className="mt-4 w-full py-2 bg-amber-800 hover:bg-amber-900 text-white rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer shadow-xs"
-              >
-                <span>حذف البيانات الوهمية الآن</span>
-              </button>
-            </div>
+                <div className="p-4 rounded-xl border border-amber-300 bg-amber-50 flex flex-col justify-between">
+                  <div>
+                    <h4 className="font-bold text-xs text-amber-950 flex items-center gap-1.5">
+                      <RotateCcw className="w-4 h-4 text-amber-700" />
+                      <span>تفريغ وحذف كافة البيانات الوهمية (تقني)</span>
+                    </h4>
+                    <p className="text-[11px] text-amber-900 mt-1 leading-relaxed">
+                      حذف أي طلاب أو حضور أو سجلات وهمية متبقية لتكون المنصة نظيفة وجاهزة لإدخال بياناتك الحقيقية.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (window.confirm('هل أنت متأكد من رغبتك في حذف وتفريغ كافة البيانات الوهمية؟')) {
+                        clearMockData();
+                        alert('تم تفريغ كافة البيانات الوهمية بنجاح!');
+                      }
+                    }}
+                    className="mt-4 w-full py-2 bg-amber-800 hover:bg-amber-900 text-white rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer shadow-xs"
+                  >
+                    <span>حذف البيانات الوهمية الآن</span>
+                  </button>
+                </div>
+              </>
+            )}
           </div>
         </div>
       )}
 
-      {/* TAB 9: DATABASE */}
-      {activeTab === 'database' && isSystemOwner && (
+      {/* TAB 9: DATABASE (PRIMARY TECH ADMIN ONLY) */}
+      {activeTab === 'database' && isPrimaryTechAdmin && (
         <div className="space-y-6 text-xs">
           <div className="bg-[#FFFFFF] p-5 rounded-2xl border border-[#E8DCCF] shadow-2xs space-y-3">
             <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
@@ -1362,11 +1425,11 @@ export const SettingsView: React.FC = () => {
             <div className="bg-[#FFFFFF] p-4 rounded-2xl border border-[#E8DCCF] shadow-2xs space-y-2">
               <span className="text-[11px] font-bold text-[#8C6D53]">رابط خادم المشروع (SUPABASE_URL)</span>
               <div className="flex items-center justify-between gap-2 p-2 bg-[#F6EEE4] rounded-xl font-mono text-[11px] text-[#4A2F18] overflow-hidden text-ellipsis">
-                <span className="truncate">{getSupabaseDetails().url}</span>
+                <span className="truncate">{supabaseDetails.url}</span>
                 <button
                   type="button"
                   onClick={() => {
-                    navigator.clipboard.writeText(getSupabaseDetails().url);
+                    navigator.clipboard.writeText(supabaseDetails.url);
                     setSuccessMessage('تم نسخ رابط Supabase بنجاح');
                     setTimeout(() => setSuccessMessage(null), 2500);
                   }}
@@ -1375,19 +1438,22 @@ export const SettingsView: React.FC = () => {
                   <Copy className="w-3.5 h-3.5" />
                 </button>
               </div>
-              <p className="text-[10px] text-[#8C6D53]">معرّف المشروع: <span className="font-mono font-bold text-[#4A2F18]">{getSupabaseDetails().projectId}</span></p>
+              <p className="text-[10px] text-[#8C6D53]">معرّف المشروع: <span className="font-mono font-bold text-[#4A2F18]">{supabaseDetails.projectId}</span></p>
             </div>
 
             <div className="bg-[#FFFFFF] p-4 rounded-2xl border border-[#E8DCCF] shadow-2xs space-y-2">
               <span className="text-[11px] font-bold text-[#8C6D53]">مفتاح الوصول العام (SUPABASE_ANON_KEY)</span>
               <div className="flex items-center justify-between gap-2 p-2 bg-[#F6EEE4] rounded-xl font-mono text-[11px] text-[#4A2F18] overflow-hidden">
-                <span className="truncate">{getSupabaseDetails().maskedKey}</span>
+                <span className="truncate">{supabaseDetails.maskedKey}</span>
                 <button
                   type="button"
                   onClick={() => {
-                    navigator.clipboard.writeText('sb_publishable_-8_bp-u9qj6Xy85t-MfP_Q_BueUQMnq');
-                    setSuccessMessage('تم نسخ مفتاح Anon Key بنجاح');
-                    setTimeout(() => setSuccessMessage(null), 2500);
+                    const key = (supabaseDetails as any).anonKey || import.meta.env.VITE_SUPABASE_ANON_KEY || '';
+                    if (key) {
+                      navigator.clipboard.writeText(key);
+                      setSuccessMessage('تم نسخ مفتاح Anon Key بنجاح');
+                      setTimeout(() => setSuccessMessage(null), 2500);
+                    }
                   }}
                   className="p-1 hover:bg-white rounded text-[#8C6D53] cursor-pointer"
                 >
@@ -1396,7 +1462,7 @@ export const SettingsView: React.FC = () => {
               </div>
               <p className="text-[10px] text-emerald-700 font-bold flex items-center gap-1">
                 <CheckCircle2 className="w-3 h-3" />
-                <span>مفتاح آمن ومشفر داخل .env.local و .env</span>
+                <span>مفتاح آمن ومشفر داخل متغيرات البيئة</span>
               </p>
             </div>
 
@@ -1502,7 +1568,7 @@ export const SettingsView: React.FC = () => {
                 </button>
 
                 <a
-                  href="https://supabase.com/dashboard/project/woeexrunqmeaudksuiis/sql/new"
+                  href={`https://supabase.com/dashboard/project/${supabaseDetails.projectId}/sql/new`}
                   target="_blank"
                   rel="noreferrer"
                   className="px-3.5 py-2 rounded-xl bg-[#F6EEE4] hover:bg-[#EBDDCF] text-[#4A2F18] font-bold text-xs transition flex items-center gap-1.5"
@@ -1558,13 +1624,12 @@ export const SettingsView: React.FC = () => {
       )}
 
       {/* ========================================================================= */}
-      {/* MODAL: ADD EMPLOYEE USER (إضافة حساب موظف جديد - معدل ومضبط للسرعة والـ Scroll) */}
+      {/* MODAL: ADD EMPLOYEE USER                                                  */}
       {/* ========================================================================= */}
-      {isAddUserModalOpen && (
+      {isAddUserModalOpen && isAdmin && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
           <div className="bg-white rounded-2xl max-w-2xl w-full border border-[#E8DCCF] shadow-2xl overflow-hidden flex flex-col max-h-[88vh] my-auto">
             
-            {/* Modal Header (Fixed Top) */}
             <div className="p-4 bg-[#F6EEE4] border-b border-[#E8DCCF] flex items-center justify-between shrink-0">
               <div className="flex items-center gap-2.5">
                 <div className="w-9 h-9 rounded-xl bg-white border border-[#E8DCCF] flex items-center justify-center text-[#4A2F18]">
@@ -1584,7 +1649,6 @@ export const SettingsView: React.FC = () => {
               </button>
             </div>
 
-            {/* Modal Body (Scrollable Area) */}
             <form onSubmit={handleCreateUser} className="p-5 overflow-y-auto space-y-4 text-xs flex-1">
               
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1795,7 +1859,6 @@ export const SettingsView: React.FC = () => {
                 </div>
               </div>
 
-              {/* Modal Footer (Fixed Bottom) */}
               <div className="pt-3 border-t border-[#E8DCCF] flex items-center justify-end gap-3 shrink-0">
                 <button
                   type="button"
@@ -1819,13 +1882,12 @@ export const SettingsView: React.FC = () => {
       )}
 
       {/* ========================================================================= */}
-      {/* MODAL: EDIT EMPLOYEE USER (تعديل حساب موظف - معدل ومضبط)                 */}
+      {/* MODAL: EDIT EMPLOYEE USER                                                 */}
       {/* ========================================================================= */}
-      {userToEdit && (
+      {userToEdit && isAdmin && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
           <div className="bg-white rounded-2xl max-w-2xl w-full border border-[#E8DCCF] shadow-2xl overflow-hidden flex flex-col max-h-[88vh] my-auto">
             
-            {/* Modal Header */}
             <div className="p-4 bg-[#F6EEE4] border-b border-[#E8DCCF] flex items-center justify-between shrink-0">
               <div className="flex items-center gap-2.5">
                 <div className="w-9 h-9 rounded-xl bg-white border border-[#E8DCCF] flex items-center justify-center text-[#4A2F18]">
@@ -1845,7 +1907,6 @@ export const SettingsView: React.FC = () => {
               </button>
             </div>
 
-            {/* Modal Body */}
             <form onSubmit={handleSaveUserEdit} className="p-5 overflow-y-auto space-y-4 text-xs flex-1">
               
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -2065,7 +2126,6 @@ export const SettingsView: React.FC = () => {
                 </label>
               </div>
 
-              {/* Modal Footer */}
               <div className="pt-3 border-t border-[#E8DCCF] flex items-center justify-end gap-3 shrink-0">
                 <button
                   type="button"
