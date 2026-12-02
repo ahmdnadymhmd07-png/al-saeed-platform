@@ -1,16 +1,14 @@
 import React, { useState, useMemo } from 'react';
 import { useApp } from '../context/AppContext';
-import { Due, Payment, StoreItem, Sale } from '../types';
+import { Due, Payment, StoreItem } from '../types';
+import { SearchableSelect, SearchableSelectOption } from './StudentsView';
 import { 
   DollarSign, 
   CreditCard, 
   Printer, 
   Search, 
-  Filter, 
   Calendar, 
   CheckCircle, 
-  AlertCircle, 
-  FileText, 
   Receipt,
   Sparkles,
   RefreshCw,
@@ -34,7 +32,6 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ onPrintReceipt, initia
     dues, 
     payments, 
     students, 
-    families, 
     storeItems,
     sales, 
     generateMonthlyDues, 
@@ -44,7 +41,6 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ onPrintReceipt, initia
     updateStoreItem,
     deleteStoreItem,
     selectedBranchId, 
-    settings,
     currentUser 
   } = useApp();
 
@@ -58,6 +54,7 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ onPrintReceipt, initia
   }, [initialSubTab]);
 
   const [currentMonth, setCurrentMonth] = useState<string>(new Date().toISOString().slice(0, 7));
+  const [filterByMonth, setFilterByMonth] = useState<boolean>(true);
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [kindFilter, setKindFilter] = useState<string>('all');
@@ -96,15 +93,32 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ onPrintReceipt, initia
   const [editDesc, setEditDesc] = useState('');
   const [editActive, setEditActive] = useState(true);
 
-  // Filter branch dues
+  // خيارات الطلاب للبحث السريع في نافذة البيع
+  const studentSelectOptions: SearchableSelectOption[] = useMemo(() => {
+    const branchList = selectedBranchId === 'all' 
+      ? students 
+      : students.filter(s => s.branchId === selectedBranchId);
+    return [
+      { value: '', label: 'مشتري عام (نقدي مباشر)', subLabel: 'بدون ربط بطالب محدد' },
+      ...branchList.map(s => ({
+        value: s.id,
+        label: s.fullName,
+        subLabel: `${s.grade}${s.guardianPhone ? ` • ${s.guardianPhone}` : ''}`
+      }))
+    ];
+  }, [students, selectedBranchId]);
+
+  // Filter branch & month dues
   const filteredDues = useMemo(() => {
     return dues.filter(d => {
       if (selectedBranchId !== 'all' && d.branchId !== selectedBranchId) return false;
+      if (filterByMonth && currentMonth && d.month !== currentMonth) return false;
       if (statusFilter !== 'all' && d.status !== statusFilter) return false;
       if (kindFilter !== 'all' && d.kind !== kindFilter) return false;
       
-      const student = students.find(s => s.id === d.studentId);
-      if (searchQuery.trim() && student) {
+      if (searchQuery.trim()) {
+        const student = students.find(s => s.id === d.studentId);
+        if (!student) return false;
         const q = searchQuery.toLowerCase();
         if (!student.fullName.toLowerCase().includes(q) && !student.guardianPhone.includes(q)) {
           return false;
@@ -112,7 +126,7 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ onPrintReceipt, initia
       }
       return true;
     });
-  }, [dues, selectedBranchId, statusFilter, kindFilter, searchQuery, students]);
+  }, [dues, selectedBranchId, filterByMonth, currentMonth, statusFilter, kindFilter, searchQuery, students]);
 
   // Financial statistics
   const totalDueAmount = filteredDues.reduce((sum, d) => sum + d.amount, 0);
@@ -120,8 +134,15 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ onPrintReceipt, initia
   const totalArrears = Math.max(0, totalDueAmount - totalCollected);
   const totalDiscounts = filteredDues.reduce((sum, d) => sum + (d.orphanDiscount + d.siblingDiscount), 0);
 
-  // Store sales data for branch
-  const branchSales = selectedBranchId === 'all' ? sales : sales.filter(s => s.branchId === selectedBranchId);
+  // Store sales & payments filtered by branch
+  const branchSales = useMemo(() => {
+    return selectedBranchId === 'all' ? sales : sales.filter(s => s.branchId === selectedBranchId);
+  }, [sales, selectedBranchId]);
+
+  const branchPayments = useMemo(() => {
+    return selectedBranchId === 'all' ? payments : payments.filter(p => p.branchId === selectedBranchId);
+  }, [payments, selectedBranchId]);
+
   const totalSalesRevenue = branchSales.reduce((acc, curr) => acc + curr.total, 0);
 
   // Filter store items
@@ -145,11 +166,11 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ onPrintReceipt, initia
   };
 
   // Submit Payment
-  const handleSubmitPayment = (e: React.FormEvent) => {
+  const handleSubmitPayment = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeDueToPay || payAmount <= 0) return;
 
-    const payment = recordPayment({
+    const payment = await recordPayment({
       branchId: activeDueToPay.branchId,
       dueId: activeDueToPay.id,
       studentId: activeDueToPay.studentId,
@@ -160,8 +181,10 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ onPrintReceipt, initia
     });
 
     setActiveDueToPay(null);
-    setPaySuccessNotice(`تم تسجيل الدفعة بنجاح برقم إيصال ${payment.receiptNo}. وتم رفع أي تعليق مرتبط فوراً!`);
-    onPrintReceipt(payment);
+    if (payment) {
+      setPaySuccessNotice(`تم تسجيل الدفعة بنجاح برقم إيصال ${payment.receiptNo}. وتم رفع أي تعليق مرتبط فوراً!`);
+      onPrintReceipt(payment);
+    }
   };
 
   // Open Edit Item Modal
@@ -176,11 +199,11 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ onPrintReceipt, initia
   };
 
   // Submit Item Edit
-  const handleSaveItemEdit = (e: React.FormEvent) => {
+  const handleSaveItemEdit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!itemToEdit || !editName.trim() || editPrice <= 0) return;
 
-    updateStoreItem(itemToEdit.id, {
+    await updateStoreItem(itemToEdit.id, {
       name: editName.trim(),
       type: editType,
       unitPrice: editPrice,
@@ -195,11 +218,11 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ onPrintReceipt, initia
   };
 
   // Handle Add Item
-  const handleCreateItem = (e: React.FormEvent) => {
+  const handleCreateItem = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newItemName.trim() || newItemPrice <= 0) return;
 
-    addStoreItem({
+    await addStoreItem({
       branchId: selectedBranchId === 'all' ? 'b1' : selectedBranchId,
       name: newItemName.trim(),
       type: newItemType,
@@ -219,15 +242,15 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ onPrintReceipt, initia
   };
 
   // Execute Sale
-  const handleExecuteSale = (e: React.FormEvent) => {
+  const handleExecuteSale = async (e: React.FormEvent) => {
     e.preventDefault();
     const item = storeItems.find(i => i.id === sellItemId);
-    if (!item || sellQuantity <= 0) return;
+    if (!item || sellQuantity <= 0 || sellQuantity > item.stock) return;
 
     const student = students.find(s => s.id === sellStudentId);
     const total = item.unitPrice * sellQuantity;
 
-    const sale = recordSale({
+    const sale = await recordSale({
       branchId: selectedBranchId === 'all' ? (item.branchId || 'b1') : selectedBranchId,
       itemId: item.id,
       itemName: item.name,
@@ -240,9 +263,13 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ onPrintReceipt, initia
     });
 
     setIsSellModalOpen(false);
-    setStoreNotice(`تم تسجيل حركة البيع بنجاح برقم إيصال ${sale.receiptNo}! المتبقي في المخزن: ${Math.max(0, item.stock - sellQuantity)} قطعة.`);
-    setTimeout(() => setStoreNotice(null), 5000);
+    if (sale) {
+      setStoreNotice(`تم تسجيل حركة البيع بنجاح برقم إيصال ${sale.receiptNo}! المتبقي في المخزن: ${Math.max(0, item.stock - sellQuantity)} قطعة.`);
+      setTimeout(() => setStoreNotice(null), 5000);
+    }
   };
+
+  const canManageFinance = currentUser?.role === 'admin' || currentUser?.role === 'finance';
 
   return (
     <div className="space-y-6">
@@ -257,19 +284,31 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ onPrintReceipt, initia
             </p>
           </div>
 
-          <div className="flex items-center gap-2">
-            <div className="flex items-center gap-1.5 bg-[#F6EEE4] px-3 py-1.5 rounded-xl border border-[#E8DCCF] text-xs">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center gap-2 bg-[#F6EEE4] px-3 py-1.5 rounded-xl border border-[#E8DCCF] text-xs">
               <Calendar className="w-4 h-4 text-[#8C6D53]" />
               <span className="font-bold text-[#4A2F18]">الشهر:</span>
               <input
                 type="month"
                 value={currentMonth}
-                onChange={(e) => setCurrentMonth(e.target.value)}
+                onChange={(e) => {
+                  setCurrentMonth(e.target.value);
+                  setFilterByMonth(true);
+                }}
                 className="bg-transparent font-bold text-[#4A2F18] focus:outline-hidden"
               />
+              <label className="flex items-center gap-1 pr-2 border-r border-[#E8DCCF] text-[11px] font-bold text-[#6D4C3D] cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={filterByMonth}
+                  onChange={(e) => setFilterByMonth(e.target.checked)}
+                  className="accent-[#4A2F18] rounded cursor-pointer"
+                />
+                <span>فلترة بالشهر</span>
+              </label>
             </div>
 
-            {(currentUser.role === 'admin' || currentUser.role === 'finance') && (
+            {canManageFinance && (
               <button
                 onClick={() => generateMonthlyDues(currentMonth)}
                 className="flex items-center gap-1.5 px-4 py-2 bg-[#4A2F18] hover:bg-[#382312] text-white rounded-xl text-xs font-bold transition shadow-xs cursor-pointer"
@@ -317,7 +356,7 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ onPrintReceipt, initia
             }`}
           >
             <Receipt className="w-4 h-4" />
-            <span>سجل المقبوضات وفواتير البيع ({payments.length + branchSales.length})</span>
+            <span>سجل المقبوضات وفواتير البيع ({branchPayments.length + branchSales.length})</span>
           </button>
 
           <button
@@ -336,7 +375,9 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ onPrintReceipt, initia
         {/* Quick Financial Summary Strips */}
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-xs pt-1">
           <div className="bg-[#F6EEE4]/60 p-3 rounded-xl border border-[#E8DCCF]">
-            <span className="text-[#8C6D53] block text-[11px]">إجمالي اشتراكات الشهر</span>
+            <span className="text-[#8C6D53] block text-[11px]">
+              إجمالي اشتراكات {filterByMonth ? currentMonth : 'كل الشهور'}
+            </span>
             <span className="text-base font-black text-[#4A2F18] tabular-nums mt-0.5 block">
               {totalDueAmount.toLocaleString()} ج.م
             </span>
@@ -449,7 +490,6 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ onPrintReceipt, initia
                   ) : (
                     filteredDues.map(due => {
                       const student = students.find(s => s.id === due.studentId);
-                      const isOverdue = due.status !== 'paid';
 
                       return (
                         <tr key={due.id} className="hover:bg-[#FDFBF9] transition">
@@ -559,7 +599,8 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ onPrintReceipt, initia
               
               <button
                 onClick={() => {
-                  setSellItemId(storeItems[0]?.id || '');
+                  const firstAvailable = storeItems.find(i => i.active && i.stock > 0);
+                  setSellItemId(firstAvailable?.id || storeItems[0]?.id || '');
                   setSellQuantity(1);
                   setSellStudentId('');
                   setIsSellModalOpen(true);
@@ -624,7 +665,7 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ onPrintReceipt, initia
                             <Edit3 className="w-3.5 h-3.5" />
                           </button>
                           
-                          {currentUser.role === 'admin' && (
+                          {currentUser?.role === 'admin' && (
                             <button
                               onClick={() => {
                                 if (window.confirm(`هل أنت متأكد من حذف الصنف (${item.name}) من الكتالوج؟`)) {
@@ -695,7 +736,7 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ onPrintReceipt, initia
                       </td>
                     </tr>
                   ) : (
-                    branchSales.slice(0, 10).map(sale => (
+                    branchSales.slice(0, 15).map(sale => (
                       <tr key={sale.id} className="hover:bg-[#FDFBF9]">
                         <td className="py-2.5 px-4 font-mono font-bold text-[#4A2F18]">{sale.receiptNo}</td>
                         <td className="py-2.5 px-3 font-medium text-[#4A2F18]">{sale.itemName}</td>
@@ -723,7 +764,7 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ onPrintReceipt, initia
           <div className="p-4 bg-[#F6EEE4] border-b border-[#E8DCCF] flex items-center justify-between">
             <h3 className="text-xs font-bold text-[#4A2F18]">سجل المقبوضات والإيصالات المسددة (اشتراكات + مبيعات)</h3>
             <span className="text-xs text-[#8C6D53]">
-              عدد الإيصالات: {payments.length} اشتراكات • {branchSales.length} مبيعات
+              عدد الإيصالات: {branchPayments.length} اشتراكات • {branchSales.length} مبيعات
             </span>
           </div>
 
@@ -738,31 +779,70 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ onPrintReceipt, initia
                   <th className="py-3 px-3">طريقة السداد</th>
                   <th className="py-3 px-3">المحصل</th>
                   <th className="py-3 px-4">التاريخ</th>
+                  <th className="py-3 px-3 text-center">إيصال</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#E8DCCF]">
-                {payments.map(p => {
-                  const student = students.find(s => s.id === p.studentId);
-                  return (
-                    <tr key={p.id} className="hover:bg-[#FDFBF9]">
-                      <td className="py-2.5 px-4 font-mono font-bold text-[#4A2F18]">{p.receiptNo}</td>
-                      <td className="py-2.5 px-3">
-                        <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800">
-                          اشتراك شهري
-                        </span>
-                      </td>
-                      <td className="py-2.5 px-3 font-medium text-[#4A2F18]">{student?.fullName}</td>
-                      <td className="py-2.5 px-3 tabular-nums font-black text-emerald-900">{p.amount} ج</td>
-                      <td className="py-2.5 px-3 text-[#8C6D53]">
-                        {p.method === 'cash' ? 'نقدي (الخزينة)' :
-                         p.method === 'vodafone_cash' ? 'فودافون كاش' :
-                         p.method === 'fawry' ? 'فوري' : 'تحويل بنكي'}
-                      </td>
-                      <td className="py-2.5 px-3 text-[#8C6D53]">{p.userName}</td>
-                      <td className="py-2.5 px-4 tabular-nums text-[#8C6D53]">{p.date}</td>
-                    </tr>
-                  );
-                })}
+                {branchPayments.length === 0 && branchSales.length === 0 ? (
+                  <tr>
+                    <td colSpan={8} className="py-8 text-center text-[#8C6D53]">
+                      لا توجد إيصالات أو مقبوضات مسجلة حتى الآن.
+                    </td>
+                  </tr>
+                ) : (
+                  <>
+                    {branchPayments.map(p => {
+                      const student = students.find(s => s.id === p.studentId);
+                      return (
+                        <tr key={`pay_${p.id}`} className="hover:bg-[#FDFBF9]">
+                          <td className="py-2.5 px-4 font-mono font-bold text-[#4A2F18]">{p.receiptNo}</td>
+                          <td className="py-2.5 px-3">
+                            <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800">
+                              اشتراك شهري
+                            </span>
+                          </td>
+                          <td className="py-2.5 px-3 font-medium text-[#4A2F18]">{student?.fullName || '—'}</td>
+                          <td className="py-2.5 px-3 tabular-nums font-black text-emerald-900">{p.amount} ج</td>
+                          <td className="py-2.5 px-3 text-[#8C6D53]">
+                            {p.method === 'cash' ? 'نقدي (الخزينة)' :
+                             p.method === 'vodafone_cash' ? 'فودافون كاش' :
+                             p.method === 'fawry' ? 'فوري' : 'تحويل بنكي'}
+                          </td>
+                          <td className="py-2.5 px-3 text-[#8C6D53]">{p.userName}</td>
+                          <td className="py-2.5 px-4 tabular-nums text-[#8C6D53]">{p.date}</td>
+                          <td className="py-2.5 px-3 text-center">
+                            <button
+                              onClick={() => onPrintReceipt(p)}
+                              title="طباعة الإيصال"
+                              className="p-1.5 rounded-lg bg-[#F6EEE4] hover:bg-[#EADDCF] text-[#4A2F18] transition cursor-pointer"
+                            >
+                              <Printer className="w-3.5 h-3.5" />
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+
+                    {branchSales.map(s => (
+                      <tr key={`sale_${s.id}`} className="hover:bg-[#FDFBF9]">
+                        <td className="py-2.5 px-4 font-mono font-bold text-[#4A2F18]">{s.receiptNo}</td>
+                        <td className="py-2.5 px-3">
+                          <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-blue-100 text-blue-800">
+                            مبيعات كتب ({s.quantity})
+                          </span>
+                        </td>
+                        <td className="py-2.5 px-3 font-medium text-[#4A2F18]">
+                          {s.itemName} {s.studentName ? `— (${s.studentName})` : ''}
+                        </td>
+                        <td className="py-2.5 px-3 tabular-nums font-black text-blue-900">{s.total} ج</td>
+                        <td className="py-2.5 px-3 text-[#8C6D53]">نقدي (مبيعات)</td>
+                        <td className="py-2.5 px-3 text-[#8C6D53]">—</td>
+                        <td className="py-2.5 px-4 tabular-nums text-[#8C6D53]">{s.date}</td>
+                        <td className="py-2.5 px-3 text-center text-[#8C6D53]">—</td>
+                      </tr>
+                    ))}
+                  </>
+                )}
               </tbody>
             </table>
           </div>
@@ -806,7 +886,7 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ onPrintReceipt, initia
                 <div className="p-3 bg-[#FBF8F5] rounded-xl border border-[#E8DCCF]">
                   <span className="text-[#8C6D53] block">متوسط الاشتراك للطالب</span>
                   <span className="text-sm font-black text-[#4A2F18] tabular-nums mt-0.5 block">
-                    {students.length > 0 ? Math.round(totalDueAmount / students.length) : 0} ج.م
+                    {filteredDues.length > 0 ? Math.round(totalDueAmount / filteredDues.length) : 0} ج.م
                   </span>
                 </div>
               </div>
@@ -845,7 +925,7 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ onPrintReceipt, initia
       )}
 
       {/* ========================================================================= */}
-      {/* MODAL 1: EDIT STORE ITEM (تعديل بيانات الصنف والمخزون والسعر)               */}
+      {/* MODAL 1: EDIT STORE ITEM                                                  */}
       {/* ========================================================================= */}
       {itemToEdit && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
@@ -857,7 +937,7 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ onPrintReceipt, initia
               </div>
               <button 
                 onClick={() => setItemToEdit(null)}
-                className="text-gray-400 hover:text-gray-600 text-lg font-bold"
+                className="text-gray-400 hover:text-gray-600 text-lg font-bold cursor-pointer"
               >
                 ✕
               </button>
@@ -969,7 +1049,7 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ onPrintReceipt, initia
           <div className="bg-white rounded-2xl max-w-md w-full border border-[#E8DCCF] shadow-xl p-5 space-y-4 text-xs">
             <div className="flex items-center justify-between border-b border-[#E8DCCF] pb-3">
               <h3 className="font-bold text-sm text-[#4A2F18]">إضافة صنف جديد لكتالوج المدرسة</h3>
-              <button onClick={() => setIsAddItemModalOpen(false)} className="text-gray-400 hover:text-gray-600">✕</button>
+              <button onClick={() => setIsAddItemModalOpen(false)} className="text-gray-400 hover:text-gray-600 cursor-pointer">✕</button>
             </div>
 
             <form onSubmit={handleCreateItem} className="space-y-3">
@@ -1040,13 +1120,13 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ onPrintReceipt, initia
                 <button
                   type="button"
                   onClick={() => setIsAddItemModalOpen(false)}
-                  className="px-4 py-2 text-xs font-bold text-[#6D4C3D] hover:bg-[#F6EEE4] rounded-lg"
+                  className="px-4 py-2 text-xs font-bold text-[#6D4C3D] hover:bg-[#F6EEE4] rounded-lg cursor-pointer"
                 >
                   إلغاء
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 text-xs font-bold text-white bg-[#4A2F18] hover:bg-[#382312] rounded-lg"
+                  className="px-5 py-2 text-xs font-bold text-white bg-[#4A2F18] hover:bg-[#382312] rounded-lg cursor-pointer"
                 >
                   إضافة الصنف
                 </button>
@@ -1064,7 +1144,7 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ onPrintReceipt, initia
           <div className="bg-white rounded-2xl max-w-md w-full border border-[#E8DCCF] shadow-xl p-5 space-y-4 text-xs">
             <div className="flex items-center justify-between border-b border-[#E8DCCF] pb-3">
               <h3 className="font-bold text-sm text-[#4A2F18]">تسجيل حركة بيع كتب أو مستلزمات</h3>
-              <button onClick={() => setIsSellModalOpen(false)} className="text-gray-400 hover:text-gray-600">✕</button>
+              <button onClick={() => setIsSellModalOpen(false)} className="text-gray-400 hover:text-gray-600 cursor-pointer">✕</button>
             </div>
 
             <form onSubmit={handleExecuteSale} className="space-y-3">
@@ -1072,11 +1152,14 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ onPrintReceipt, initia
                 <label className="block text-xs font-bold text-[#4A2F18] mb-1">اختر الصنف المراد بيعه:</label>
                 <select
                   value={sellItemId}
-                  onChange={(e) => setSellItemId(e.target.value)}
+                  onChange={(e) => {
+                    setSellItemId(e.target.value);
+                    setSellQuantity(1);
+                  }}
                   className="w-full px-3 py-2 text-xs rounded-lg border border-[#E8DCCF] bg-[#FBF8F5] text-[#4A2F18] font-bold"
                 >
-                  {storeItems.map(item => (
-                    <option key={item.id} value={item.id}>
+                  {storeItems.filter(i => i.active).map(item => (
+                    <option key={item.id} value={item.id} disabled={item.stock <= 0}>
                       {item.name} — ({item.unitPrice} ج) [المتوفر: {item.stock}]
                     </option>
                   ))}
@@ -1089,7 +1172,7 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ onPrintReceipt, initia
                   <input
                     type="number"
                     min="1"
-                    max={storeItems.find(i => i.id === sellItemId)?.stock || 999}
+                    max={storeItems.find(i => i.id === sellItemId)?.stock || 1}
                     required
                     value={sellQuantity}
                     onChange={(e) => setSellQuantity(Math.max(1, Number(e.target.value)))}
@@ -1107,29 +1190,28 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ onPrintReceipt, initia
 
               <div>
                 <label className="block text-xs font-bold text-[#4A2F18] mb-1">المشتري (اختياري لربط البيع بالطالب):</label>
-                <select
+                <SearchableSelect
+                  options={studentSelectOptions}
                   value={sellStudentId}
-                  onChange={(e) => setSellStudentId(e.target.value)}
-                  className="w-full px-3 py-2 text-xs rounded-lg border border-[#E8DCCF] bg-[#FBF8F5] text-[#4A2F18]"
-                >
-                  <option value="">مشتري عام (نقدي مباشر)</option>
-                  {students.map(s => (
-                    <option key={s.id} value={s.id}>{s.fullName} ({s.grade})</option>
-                  ))}
-                </select>
+                  onChange={setSellStudentId}
+                  placeholder="مشتري عام (نقدي مباشر)"
+                  searchPlaceholder="ابحث باسم الطالب أو رقم الهاتف..."
+                  emptyMessage="لا يوجد طالب مطابق"
+                  buttonClassName="w-full px-3 py-2 text-xs rounded-lg border border-[#E8DCCF] bg-[#FBF8F5] text-[#4A2F18] font-bold hover:border-[#B9895B]"
+                />
               </div>
 
               <div className="flex items-center justify-end gap-2 pt-3 border-t border-[#E8DCCF]">
                 <button
                   type="button"
                   onClick={() => setIsSellModalOpen(false)}
-                  className="px-4 py-2 text-xs font-bold text-[#6D4C3D] hover:bg-[#F6EEE4] rounded-lg"
+                  className="px-4 py-2 text-xs font-bold text-[#6D4C3D] hover:bg-[#F6EEE4] rounded-lg cursor-pointer"
                 >
                   إلغاء
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 text-xs font-bold text-white bg-[#4A2F18] hover:bg-[#382312] rounded-lg flex items-center gap-1.5"
+                  className="px-5 py-2 text-xs font-bold text-white bg-[#4A2F18] hover:bg-[#382312] rounded-lg flex items-center gap-1.5 cursor-pointer"
                 >
                   <ShoppingCart className="w-4 h-4 text-[#D8C3AE]" />
                   <span>تأكيد البيع وإصدار الإيصال</span>
@@ -1148,7 +1230,7 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ onPrintReceipt, initia
           <div className="bg-white rounded-2xl max-w-md w-full border border-[#E8DCCF] shadow-xl p-5 space-y-4 text-xs">
             <div className="flex items-center justify-between border-b border-[#E8DCCF] pb-3">
               <h3 className="font-bold text-sm text-[#4A2F18]">تسجيل دفعة اشتراك / غرامة</h3>
-              <button onClick={() => setActiveDueToPay(null)} className="text-gray-400 hover:text-gray-600">✕</button>
+              <button onClick={() => setActiveDueToPay(null)} className="text-gray-400 hover:text-gray-600 cursor-pointer">✕</button>
             </div>
 
             <form onSubmit={handleSubmitPayment} className="space-y-3">
@@ -1206,13 +1288,13 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ onPrintReceipt, initia
                 <button
                   type="button"
                   onClick={() => setActiveDueToPay(null)}
-                  className="px-4 py-2 text-xs font-bold text-[#6D4C3D] hover:bg-[#F6EEE4] rounded-lg"
+                  className="px-4 py-2 text-xs font-bold text-[#6D4C3D] hover:bg-[#F6EEE4] rounded-lg cursor-pointer"
                 >
                   إلغاء
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 text-xs font-bold text-white bg-[#4A2F18] hover:bg-[#382312] rounded-lg flex items-center gap-1.5"
+                  className="px-5 py-2 text-xs font-bold text-white bg-[#4A2F18] hover:bg-[#382312] rounded-lg flex items-center gap-1.5 cursor-pointer"
                 >
                   <Printer className="w-4 h-4 text-[#D8C3AE]" />
                   <span>تأكيد وطباعة الإيصال الرسمي</span>
