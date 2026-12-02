@@ -9,26 +9,41 @@ import {
   EyeOff, 
   Sparkles, 
   AlertCircle, 
-  ShieldCheck
+  ShieldCheck,
+  HelpCircle
 } from 'lucide-react';
+import { AuthModal } from './AuthModal';
 
 export const LoginScreen: React.FC = () => {
-  const { login, settings } = useApp();
+  const { login, settings, users } = useApp();
   const [usernameInput, setUsernameInput] = useState('');
   const [passwordInput, setPasswordInput] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isRecoveryModalOpen, setIsRecoveryModalOpen] = useState(false);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const isDataLoading = !users || users.length === 0;
+
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMessage(null);
-    setIsSubmitting(true);
 
-    const success = login(usernameInput, passwordInput);
-    if (!success) {
+    if (!usernameInput.trim() || !passwordInput.trim()) {
+      setErrorMessage('يرجى إدخال اسم المستخدم وكلمة المرور.');
+      return;
+    }
+
+    setIsSubmitting(true);
+    try {
+      const success = await Promise.resolve(login(usernameInput.trim(), passwordInput));
+      if (!success) {
+        setErrorMessage('بيانات الدخول غير صحيحة أو الحساب غير مفعل. يرجى التأكد من اسم المستخدم وكلمة المرور.');
+      }
+    } catch {
+      setErrorMessage('حدث خطأ أثناء التحقق من بيانات الدخول. يرجى المحاولة مرة أخرى.');
+    } finally {
       setIsSubmitting(false);
-      setErrorMessage('بيانات الدخول غير صحيحة أو الحساب غير مفعل. يرجى التأكد من اسم المستخدم وكلمة المرور.');
     }
   };
 
@@ -47,7 +62,7 @@ export const LoginScreen: React.FC = () => {
         <div className="text-center space-y-3">
           <div className="inline-flex relative p-1 rounded-full bg-gradient-to-tr from-[#D4AF37] via-[#F6EEE4] to-[#4A2F18] shadow-lg">
             <img 
-              src={settings.logoUrl || '/school_logo.jpg'} 
+              src={settings?.logoUrl || '/school_logo.jpg'} 
               alt="شعار المدرسة" 
               className="w-20 h-20 sm:w-24 sm:h-24 rounded-full object-cover border-2 border-white shadow-inner bg-white"
               referrerPolicy="no-referrer"
@@ -63,7 +78,7 @@ export const LoginScreen: React.FC = () => {
               منصة السعيد — نظام إدارة المدارس القرآنية
             </h1>
             <p className="text-sm font-extrabold text-[#8C6D53] mt-1.5">
-              {settings.associationName}
+              {settings?.associationName || 'الجمعية الشرعية ببني أحمد'}
             </p>
           </div>
         </div>
@@ -87,7 +102,7 @@ export const LoginScreen: React.FC = () => {
           </div>
 
           {errorMessage && (
-            <div className="p-3.5 bg-red-50 border border-red-200 rounded-2xl flex items-start gap-2.5 text-xs text-red-800 animate-in fade-in">
+            <div className="p-3.5 bg-red-50 border border-red-200 rounded-2xl flex items-start gap-2.5 text-xs text-red-800">
               <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
               <div className="leading-relaxed font-semibold">
                 {errorMessage}
@@ -104,7 +119,10 @@ export const LoginScreen: React.FC = () => {
                 <input 
                   type="text"
                   value={usernameInput}
-                  onChange={(e) => setUsernameInput(e.target.value)}
+                  onChange={(e) => {
+                    setUsernameInput(e.target.value);
+                    if (errorMessage) setErrorMessage(null);
+                  }}
                   placeholder="أدخل اسم المستخدم أو رقم الهاتف"
                   required
                   autoFocus
@@ -115,14 +133,28 @@ export const LoginScreen: React.FC = () => {
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-[#4A2F18] mb-1.5">
-                كلمة المرور
-              </label>
+              <div className="flex items-center justify-between mb-1.5">
+                <label className="block text-xs font-bold text-[#4A2F18]">
+                  كلمة المرور
+                </label>
+                <button
+                  type="button"
+                  onClick={() => setIsRecoveryModalOpen(true)}
+                  className="text-[11px] font-bold text-[#B9895B] hover:text-[#4A2F18] transition flex items-center gap-1 cursor-pointer"
+                >
+                  <HelpCircle className="w-3.5 h-3.5" />
+                  <span>نسيت كلمة المرور؟</span>
+                </button>
+              </div>
+
               <div className="relative">
                 <input 
                   type={showPassword ? 'text' : 'password'}
                   value={passwordInput}
-                  onChange={(e) => setPasswordInput(e.target.value)}
+                  onChange={(e) => {
+                    setPasswordInput(e.target.value);
+                    if (errorMessage) setErrorMessage(null);
+                  }}
                   placeholder="أدخل كلمة المرور الخاصة بحسابك"
                   required
                   className="w-full pl-10 pr-10 py-2.5 bg-[#FAF6F0] border border-[#E8DCCF] rounded-xl text-xs font-bold text-[#4A2F18] focus:outline-hidden focus:border-[#D4AF37] focus:ring-2 focus:ring-[#D4AF37]/30 transition"
@@ -131,6 +163,7 @@ export const LoginScreen: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setShowPassword(!showPassword)}
+                  aria-label={showPassword ? 'إخفاء كلمة المرور' : 'إظهار كلمة المرور'}
                   className="absolute left-3 top-1/2 -translate-y-1/2 text-[#8C6D53] hover:text-[#4A2F18] cursor-pointer"
                   tabIndex={-1}
                 >
@@ -141,11 +174,11 @@ export const LoginScreen: React.FC = () => {
 
             <button
               type="submit"
-              disabled={isSubmitting}
+              disabled={isSubmitting || isDataLoading}
               className="w-full py-3 bg-gradient-to-l from-[#361E10] via-[#4A2F18] to-[#5C3B1E] hover:from-[#26150B] hover:to-[#4A2F18] text-white font-black text-xs rounded-xl shadow-md transition-all cursor-pointer flex items-center justify-center gap-2 border border-[#4A2F18] active:scale-[0.99] disabled:opacity-50"
             >
               <LogIn className="w-4 h-4 text-[#D4AF37]" />
-              <span>دخول إلى المنصة</span>
+              <span>{isDataLoading ? 'جاري تحميل بيانات المنصة...' : isSubmitting ? 'جاري التحقق...' : 'دخول إلى المنصة'}</span>
             </button>
           </form>
 
@@ -159,6 +192,12 @@ export const LoginScreen: React.FC = () => {
         </div>
 
       </div>
+
+      {/* بوابة استعادة كلمة المرور لمن نسي بياناته قبل الدخول */}
+      <AuthModal
+        isOpen={isRecoveryModalOpen}
+        onClose={() => setIsRecoveryModalOpen(false)}
+      />
     </div>
   );
 };
