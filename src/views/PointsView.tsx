@@ -1,18 +1,16 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import { useApp } from '../context/AppContext';
 import { Student, Reward } from '../types';
+import { SearchableSelect, SearchableSelectOption } from './StudentsView';
 import { 
-  Award, 
   Gift, 
   Trophy, 
   Plus, 
   CheckCircle, 
-  Clock, 
   Sparkles,
   Search,
   Edit3,
   Trash2,
-  HelpCircle,
   CheckCircle2,
   Info
 } from 'lucide-react';
@@ -22,7 +20,6 @@ export const PointsView: React.FC = () => {
     students, 
     rewards, 
     rewardGrants, 
-    pointsLedger, 
     getStudentPoints, 
     deliverReward, 
     addManualPoints, 
@@ -33,9 +30,11 @@ export const PointsView: React.FC = () => {
     currentUser 
   } = useApp();
 
+  const isAdmin = currentUser?.role === 'admin';
+
   const [searchQuery, setSearchQuery] = useState('');
   const [isBonusModalOpen, setIsBonusModalOpen] = useState(false);
-  const [bonusStudentId, setBonusStudentId] = useState(students[0]?.id || '');
+  const [bonusStudentId, setBonusStudentId] = useState('');
   const [bonusPoints, setBonusPoints] = useState(5);
   const [bonusReason, setBonusReason] = useState('إتقان حفظ وتلاوة الجزء كاملاً بدون أخطاء');
   const [deliveryNotice, setDeliveryNotice] = useState<string | null>(null);
@@ -54,52 +53,78 @@ export const PointsView: React.FC = () => {
 
   // Delivery confirmation modal
   const [deliveryCandidate, setDeliveryCandidate] = useState<{ student: Student; reward: Reward } | null>(null);
-  const [deliveryNote, setDeliveryNote] = useState('');
 
-  // Filter students by branch
-  const branchStudents = students.filter(s => {
-    if (selectedBranchId !== 'all' && s.branchId !== selectedBranchId) return false;
-    if (s.status === 'left') return false;
-    if (searchQuery.trim()) {
+  // ترتيب سلم الجوائز تصاعدياً حسب النقاط لضمان دقة شريط التقدم
+  const sortedRewards = useMemo(() => {
+    return [...rewards].sort((a, b) => a.threshold - b.threshold);
+  }, [rewards]);
+
+  // Filter active students by branch
+  const activeBranchStudents = useMemo(() => {
+    return students.filter(s => {
+      if (selectedBranchId !== 'all' && s.branchId !== selectedBranchId) return false;
+      if (s.status === 'left' || s.status === 'dropped') return false;
+      return true;
+    });
+  }, [students, selectedBranchId]);
+
+  // خيارات الطلاب للبحث السريع في نافذة النقاط التشجيعية
+  const studentSelectOptions: SearchableSelectOption[] = useMemo(() => {
+    return activeBranchStudents.map(s => ({
+      value: s.id,
+      label: s.fullName,
+      subLabel: `${s.grade} • الرصيد الحالي: ${getStudentPoints(s.id)} نقطة`
+    }));
+  }, [activeBranchStudents, getStudentPoints]);
+
+  // Filter by search query & sort descending (Leaderboard)
+  const rankedStudents = useMemo(() => {
+    const filtered = activeBranchStudents.filter(s => {
+      if (!searchQuery.trim()) return true;
       return s.fullName.toLowerCase().includes(searchQuery.toLowerCase());
-    }
-    return true;
-  });
+    });
+    return [...filtered].sort((a, b) => getStudentPoints(b.id) - getStudentPoints(a.id));
+  }, [activeBranchStudents, searchQuery, getStudentPoints]);
 
-  // Sort students descending by active points (Leaderboard)
-  const rankedStudents = [...branchStudents].sort((a, b) => getStudentPoints(b.id) - getStudentPoints(a.id));
+  // فلترة سجل الجوائز المسلمة حسب الفرع المختار
+  const branchGrants = useMemo(() => {
+    return rewardGrants.filter(g => {
+      if (selectedBranchId === 'all') return true;
+      const st = students.find(s => s.id === g.studentId);
+      return st?.branchId === selectedBranchId;
+    });
+  }, [rewardGrants, selectedBranchId, students]);
 
   // Handle open deliver modal
   const handleOpenDeliverModal = (student: Student, reward: Reward) => {
     setDeliveryCandidate({ student, reward });
-    setDeliveryNote('مبارك التفوق والالتزام المبارك');
   };
 
   // Confirm delivery
-  const handleConfirmDeliver = () => {
+  const handleConfirmDeliver = async () => {
     if (!deliveryCandidate) return;
-    deliverReward(deliveryCandidate.student.id, deliveryCandidate.reward.id);
+    await deliverReward(deliveryCandidate.student.id, deliveryCandidate.reward.id);
     setDeliveryNotice(`تم تسليم (${deliveryCandidate.reward.title}) للطالب (${deliveryCandidate.student.fullName}) بنجاح، وتوثيق ذلك في سجل الشرف التاريخي وتصفير رصيد النقاط.`);
     setDeliveryCandidate(null);
     setTimeout(() => setDeliveryNotice(null), 6000);
   };
 
   // Submit manual bonus points
-  const handleAddBonusPoints = (e: React.FormEvent) => {
+  const handleAddBonusPoints = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!bonusStudentId || bonusPoints <= 0) return;
-    addManualPoints(bonusStudentId, bonusPoints, bonusReason);
+    await addManualPoints(bonusStudentId, bonusPoints, bonusReason.trim() || 'نقاط تشجيعية');
     setIsBonusModalOpen(false);
-    setBonusReason('');
+    setBonusReason('إتقان حفظ وتلاوة الجزء كاملاً بدون أخطاء');
     setDeliveryNotice(`تم منح ${bonusPoints} نقاط تشجيعية للطالب بنجاح.`);
     setTimeout(() => setDeliveryNotice(null), 4000);
   };
 
   // Submit Add Reward
-  const handleSaveNewReward = (e: React.FormEvent) => {
+  const handleSaveNewReward = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newTitle.trim() || newThreshold <= 0) return;
-    addReward({
+    await addReward({
       title: newTitle.trim(),
       threshold: newThreshold,
       description: newDesc.trim() || 'جائزة تكريمية من المدرسة',
@@ -114,10 +139,10 @@ export const PointsView: React.FC = () => {
   };
 
   // Submit Edit Reward
-  const handleSaveEditReward = (e: React.FormEvent) => {
+  const handleSaveEditReward = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!rewardToEdit || !editTitle.trim() || editThreshold <= 0) return;
-    updateReward(rewardToEdit.id, {
+    await updateReward(rewardToEdit.id, {
       title: editTitle.trim(),
       threshold: editThreshold,
       description: editDesc.trim()
@@ -139,34 +164,38 @@ export const PointsView: React.FC = () => {
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
-          <button
-            onClick={() => setIsAddRewardOpen(true)}
-            className="flex items-center gap-1.5 px-3.5 py-2 bg-[#F6EEE4] hover:bg-[#EADDCF] text-[#4A2F18] rounded-xl text-xs font-bold transition cursor-pointer"
-          >
-            <Plus className="w-4 h-4 text-[#8C6D53]" />
-            <span>إضافة هدية / مكافأة جديدة</span>
-          </button>
-
-          {currentUser.role === 'admin' && (
+        {isAdmin && (
+          <div className="flex flex-wrap items-center gap-2">
             <button
-              onClick={() => setIsBonusModalOpen(true)}
+              onClick={() => setIsAddRewardOpen(true)}
+              className="flex items-center gap-1.5 px-3.5 py-2 bg-[#F6EEE4] hover:bg-[#EADDCF] text-[#4A2F18] rounded-xl text-xs font-bold transition cursor-pointer"
+            >
+              <Plus className="w-4 h-4 text-[#8C6D53]" />
+              <span>إضافة هدية / مكافأة جديدة</span>
+            </button>
+
+            <button
+              onClick={() => {
+                setBonusStudentId(activeBranchStudents[0]?.id || '');
+                setBonusPoints(5);
+                setIsBonusModalOpen(true);
+              }}
               className="flex items-center gap-1.5 px-4 py-2 bg-[#4A2F18] hover:bg-[#382312] text-white rounded-xl text-xs font-bold transition shadow-xs cursor-pointer"
             >
               <Trophy className="w-4 h-4 text-[#D8C3AE]" />
               <span>منح نقاط تشجيعية يدوية</span>
             </button>
-          )}
-        </div>
+          </div>
+        )}
       </div>
 
-      {/* Explanatory Banner: "ما هو إجراء التسليم؟" */}
+      {/* Explanatory Banner */}
       <div className="bg-amber-50/70 border border-amber-200/80 p-4 rounded-2xl flex items-start gap-3.5 text-xs text-amber-950">
         <div className="w-8 h-8 rounded-xl bg-amber-100 flex items-center justify-center shrink-0 text-amber-800 font-bold">
           <Info className="w-4 h-4" />
         </div>
         <div className="space-y-1">
-          <h4 className="font-bold text-amber-900 text-xs">ما هو خانة «إجراء التسليم»؟</h4>
+          <h4 className="font-bold text-amber-900 text-xs">ما هي خانة «إجراء التسليم»؟</h4>
           <p className="text-[11px] leading-relaxed text-amber-900/90">
             عندما يحضر الطالب الحلقات القرآنية يكتسب نقطة تلقائية مع كل حضور؛ وعند بلوغ مجموع نقاطه الحد المقرر لأي هدية في السلم (مثال: 20 نقطة لمصحف، 40 نقطة لساعة)، تظهر له شارة <strong>«مستحق جائزة!»</strong>.
             <br />
@@ -183,15 +212,15 @@ export const PointsView: React.FC = () => {
         </div>
       )}
 
-      {/* Rewards Catalog Cards (with Edit & Delete options) */}
+      {/* Rewards Catalog Cards */}
       <div>
         <div className="flex items-center justify-between mb-3">
-          <h3 className="text-xs font-bold text-[#4A2F18]">سلم الجوائز والتحفيز المعتمد (يمكنك إضافة أو تعديل أي هدية)</h3>
-          <span className="text-[11px] text-[#8C6D53]">إجمالي الجوائز المعرفة: {rewards.length}</span>
+          <h3 className="text-xs font-bold text-[#4A2F18]">سلم الجوائز والتحفيز المعتمد</h3>
+          <span className="text-[11px] text-[#8C6D53]">إجمالي الجوائز المعرفة: {sortedRewards.length}</span>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          {rewards.map(reward => (
+          {sortedRewards.map(reward => (
             <div key={reward.id} className="bg-[#FFFFFF] p-4 rounded-xl border border-[#E8DCCF] shadow-2xs relative overflow-hidden flex flex-col justify-between">
               <div className="absolute top-0 right-0 left-0 h-1 bg-gradient-to-r from-[#B9895B] to-[#4A2F18]" />
               
@@ -206,33 +235,37 @@ export const PointsView: React.FC = () => {
                       {reward.threshold} نقطة
                     </span>
                     
-                    {/* Edit & Delete Buttons */}
-                    <button
-                      onClick={() => {
-                        setRewardToEdit(reward);
-                        setEditTitle(reward.title);
-                        setEditThreshold(reward.threshold);
-                        setEditDesc(reward.description);
-                      }}
-                      title="تعديل الهدية"
-                      className="p-1 rounded-md hover:bg-[#F6EEE4] text-[#4A2F18] transition cursor-pointer"
-                    >
-                      <Edit3 className="w-3.5 h-3.5" />
-                    </button>
+                    {isAdmin && (
+                      <>
+                        <button
+                          onClick={() => {
+                            setRewardToEdit(reward);
+                            setEditTitle(reward.title);
+                            setEditThreshold(reward.threshold);
+                            setEditDesc(reward.description);
+                          }}
+                          title="تعديل الهدية"
+                          className="p-1 rounded-md hover:bg-[#F6EEE4] text-[#4A2F18] transition cursor-pointer"
+                        >
+                          <Edit3 className="w-3.5 h-3.5" />
+                        </button>
 
-                    {currentUser.role === 'admin' && rewards.length > 1 && (
-                      <button
-                        onClick={() => {
-                          if (window.confirm(`هل أنت متأكد من حذف الهدية (${reward.title})؟`)) {
-                            deleteReward(reward.id);
-                            setDeliveryNotice(`تم حذف الهدية بنجاح.`);
-                          }
-                        }}
-                        title="حذف الهدية"
-                        className="p-1 rounded-md hover:bg-red-50 text-red-600 transition cursor-pointer"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
+                        {sortedRewards.length > 1 && (
+                          <button
+                            onClick={async () => {
+                              if (window.confirm(`هل أنت متأكد من حذف الهدية (${reward.title})؟`)) {
+                                await deleteReward(reward.id);
+                                setDeliveryNotice(`تم حذف الهدية بنجاح.`);
+                                setTimeout(() => setDeliveryNotice(null), 4000);
+                              }
+                            }}
+                            title="حذف الهدية"
+                            className="p-1 rounded-md hover:bg-red-50 text-red-600 transition cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </>
                     )}
                   </div>
                 </div>
@@ -244,7 +277,7 @@ export const PointsView: React.FC = () => {
               <div className="pt-3 mt-3 border-t border-[#E8DCCF] text-[11px] text-[#8C6D53] flex items-center justify-between">
                 <span>تصفير الرصيد عند التسليم</span>
                 <span className="text-emerald-700 font-bold">
-                  {rewardGrants.filter(g => g.rewardId === reward.id).length} سُلمت تاريخياً
+                  {branchGrants.filter(g => g.rewardId === reward.id).length} سُلمت
                 </span>
               </div>
             </div>
@@ -252,7 +285,7 @@ export const PointsView: React.FC = () => {
         </div>
       </div>
 
-      {/* Leaderboard Table with Progress Bars & Deliver Buttons */}
+      {/* Leaderboard Table */}
       <div className="bg-[#FFFFFF] rounded-2xl border border-[#E8DCCF] overflow-hidden shadow-2xs">
         <div className="p-4 bg-[#F6EEE4] border-b border-[#E8DCCF] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
@@ -293,9 +326,12 @@ export const PointsView: React.FC = () => {
               ) : (
                 rankedStudents.map((student, idx) => {
                   const currentPoints = getStudentPoints(student.id);
-                  // Next reward to unlock
-                  const eligibleReward = rewards.filter(r => currentPoints >= r.threshold).sort((a,b) => b.threshold - a.threshold)[0];
-                  const nextReward = rewards.find(r => r.threshold > currentPoints) || rewards[rewards.length - 1];
+                  const eligibleReward = [...sortedRewards]
+                    .reverse()
+                    .find(r => currentPoints >= r.threshold);
+                  const nextReward =
+                    sortedRewards.find(r => r.threshold > currentPoints) ||
+                    sortedRewards[sortedRewards.length - 1];
                   const targetPoints = nextReward ? nextReward.threshold : 20;
                   const progressPct = Math.min(100, Math.round((currentPoints / targetPoints) * 100));
 
@@ -344,7 +380,7 @@ export const PointsView: React.FC = () => {
                           </span>
                         ) : (
                           <span className="text-[11px] text-[#8C6D53]">
-                            متبقي {targetPoints - currentPoints} نقطة للهدية القادمة
+                            متبقي {Math.max(0, targetPoints - currentPoints)} نقطة للهدية القادمة
                           </span>
                         )}
                       </td>
@@ -376,12 +412,12 @@ export const PointsView: React.FC = () => {
       <div className="bg-[#FFFFFF] p-5 rounded-2xl border border-[#E8DCCF] shadow-2xs">
         <h3 className="text-xs font-bold text-[#4A2F18] mb-3">سجل الشرف والجوائز المسلمة تاريخياً (محفوظ بالكامل)</h3>
         <div className="divide-y divide-[#E8DCCF]">
-          {rewardGrants.length === 0 ? (
+          {branchGrants.length === 0 ? (
             <div className="py-6 text-center text-xs text-[#8C6D53]">
               لم يتم تسليم جوائز بعد.
             </div>
           ) : (
-            rewardGrants.map(grant => {
+            branchGrants.map(grant => {
               const student = students.find(s => s.id === grant.studentId);
               return (
                 <div key={grant.id} className="py-3 flex items-center justify-between text-xs">
@@ -408,13 +444,13 @@ export const PointsView: React.FC = () => {
         </div>
       </div>
 
-      {/* MODAL 1: ADD NEW REWARD (إضافة هدية جديدة) */}
+      {/* MODAL 1: ADD NEW REWARD */}
       {isAddRewardOpen && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-md w-full border border-[#E8DCCF] shadow-xl p-5 space-y-4 text-xs">
             <div className="flex items-center justify-between border-b border-[#E8DCCF] pb-3">
               <h3 className="font-bold text-sm text-[#4A2F18]">إضافة هدية / مكافأة جديدة لسلم الجوائز</h3>
-              <button onClick={() => setIsAddRewardOpen(false)} className="text-gray-400 hover:text-gray-600">✕</button>
+              <button onClick={() => setIsAddRewardOpen(false)} className="text-gray-400 hover:text-gray-600 cursor-pointer">✕</button>
             </div>
 
             <form onSubmit={handleSaveNewReward} className="space-y-3">
@@ -457,13 +493,13 @@ export const PointsView: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setIsAddRewardOpen(false)}
-                  className="px-4 py-2 text-xs font-bold text-[#6D4C3D] hover:bg-[#F6EEE4] rounded-lg"
+                  className="px-4 py-2 text-xs font-bold text-[#6D4C3D] hover:bg-[#F6EEE4] rounded-lg cursor-pointer"
                 >
                   إلغاء
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 text-xs font-bold text-white bg-[#4A2F18] hover:bg-[#382312] rounded-lg"
+                  className="px-5 py-2 text-xs font-bold text-white bg-[#4A2F18] hover:bg-[#382312] rounded-lg cursor-pointer"
                 >
                   إضافة الجائزة
                 </button>
@@ -473,13 +509,13 @@ export const PointsView: React.FC = () => {
         </div>
       )}
 
-      {/* MODAL 2: EDIT REWARD (تعديل الهدية) */}
+      {/* MODAL 2: EDIT REWARD */}
       {rewardToEdit && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-md w-full border border-[#E8DCCF] shadow-xl p-5 space-y-4 text-xs">
             <div className="flex items-center justify-between border-b border-[#E8DCCF] pb-3">
               <h3 className="font-bold text-sm text-[#4A2F18]">تعديل بيانات الهدية والمكافأة</h3>
-              <button onClick={() => setRewardToEdit(null)} className="text-gray-400 hover:text-gray-600">✕</button>
+              <button onClick={() => setRewardToEdit(null)} className="text-gray-400 hover:text-gray-600 cursor-pointer">✕</button>
             </div>
 
             <form onSubmit={handleSaveEditReward} className="space-y-3">
@@ -520,13 +556,13 @@ export const PointsView: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setRewardToEdit(null)}
-                  className="px-4 py-2 text-xs font-bold text-[#6D4C3D] hover:bg-[#F6EEE4] rounded-lg"
+                  className="px-4 py-2 text-xs font-bold text-[#6D4C3D] hover:bg-[#F6EEE4] rounded-lg cursor-pointer"
                 >
                   إلغاء
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 text-xs font-bold text-white bg-[#4A2F18] hover:bg-[#382312] rounded-lg"
+                  className="px-5 py-2 text-xs font-bold text-white bg-[#4A2F18] hover:bg-[#382312] rounded-lg cursor-pointer"
                 >
                   حفظ التعديل
                 </button>
@@ -536,7 +572,7 @@ export const PointsView: React.FC = () => {
         </div>
       )}
 
-      {/* MODAL 3: CONFIRM REWARD DELIVERY (إجراء تسليم الجائزة وتصفير الرصيد) */}
+      {/* MODAL 3: CONFIRM REWARD DELIVERY */}
       {deliveryCandidate && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-md w-full border border-amber-300 shadow-2xl p-5 space-y-4 text-xs">
@@ -569,28 +605,18 @@ export const PointsView: React.FC = () => {
               </div>
             </div>
 
-            <div>
-              <label className="block text-xs font-bold text-[#4A2F18] mb-1">كلمة تهنئة / ملاحظة التسليم:</label>
-              <input
-                type="text"
-                value={deliveryNote}
-                onChange={(e) => setDeliveryNote(e.target.value)}
-                className="w-full px-3 py-2 text-xs rounded-lg border border-[#E8DCCF] bg-[#FBF8F5]"
-              />
-            </div>
-
             <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#E8DCCF]">
               <button
                 type="button"
                 onClick={() => setDeliveryCandidate(null)}
-                className="px-4 py-2 text-xs font-bold text-[#6D4C3D] hover:bg-[#F6EEE4] rounded-lg"
+                className="px-4 py-2 text-xs font-bold text-[#6D4C3D] hover:bg-[#F6EEE4] rounded-lg cursor-pointer"
               >
                 إلغاء
               </button>
               <button
                 type="button"
                 onClick={handleConfirmDeliver}
-                className="px-5 py-2 text-xs font-bold text-white bg-amber-700 hover:bg-amber-800 rounded-lg flex items-center gap-1.5 shadow-xs"
+                className="px-5 py-2 text-xs font-bold text-white bg-amber-700 hover:bg-amber-800 rounded-lg flex items-center gap-1.5 shadow-xs cursor-pointer"
               >
                 <CheckCircle2 className="w-4 h-4 text-amber-200" />
                 <span>تأكيد التسليم وتصفير الرصيد</span>
@@ -606,21 +632,21 @@ export const PointsView: React.FC = () => {
           <div className="bg-white rounded-2xl max-w-md w-full border border-[#E8DCCF] shadow-xl p-5 space-y-4 text-xs">
             <div className="flex items-center justify-between border-b border-[#E8DCCF] pb-3">
               <h3 className="font-bold text-sm text-[#4A2F18]">منح نقاط تشجيعية يدوية (بقرار المدير)</h3>
-              <button onClick={() => setIsBonusModalOpen(false)} className="text-gray-400 hover:text-gray-600">✕</button>
+              <button onClick={() => setIsBonusModalOpen(false)} className="text-gray-400 hover:text-gray-600 cursor-pointer">✕</button>
             </div>
 
             <form onSubmit={handleAddBonusPoints} className="space-y-3">
               <div>
                 <label className="block text-xs font-bold text-[#4A2F18] mb-1">الطالب:</label>
-                <select
+                <SearchableSelect
+                  options={studentSelectOptions}
                   value={bonusStudentId}
-                  onChange={(e) => setBonusStudentId(e.target.value)}
-                  className="w-full px-3 py-2 text-xs rounded-lg border border-[#E8DCCF] bg-[#FBF8F5] text-[#4A2F18]"
-                >
-                  {students.map(s => (
-                    <option key={s.id} value={s.id}>{s.fullName} ({s.grade})</option>
-                  ))}
-                </select>
+                  onChange={setBonusStudentId}
+                  placeholder="اختر الطالب المستحق..."
+                  searchPlaceholder="ابحث باسم الطالب..."
+                  emptyMessage="لا يوجد طالب مطابق"
+                  buttonClassName="w-full px-3 py-2 text-xs rounded-lg border border-[#E8DCCF] bg-[#FBF8F5] text-[#4A2F18] font-bold hover:border-[#B9895B]"
+                />
               </div>
 
               <div>
@@ -652,13 +678,13 @@ export const PointsView: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setIsBonusModalOpen(false)}
-                  className="px-4 py-2 text-xs font-bold text-[#6D4C3D] hover:bg-[#F6EEE4] rounded-lg"
+                  className="px-4 py-2 text-xs font-bold text-[#6D4C3D] hover:bg-[#F6EEE4] rounded-lg cursor-pointer"
                 >
                   إلغاء
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 text-xs font-bold text-white bg-[#4A2F18] hover:bg-[#382312] rounded-lg"
+                  className="px-5 py-2 text-xs font-bold text-white bg-[#4A2F18] hover:bg-[#382312] rounded-lg cursor-pointer"
                 >
                   إضافة النقاط
                 </button>
