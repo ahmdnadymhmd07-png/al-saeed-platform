@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useMemo, useRef } from 'react';
 import { 
   LayoutDashboard, 
   GraduationCap, 
@@ -33,25 +33,28 @@ interface NavigationProps {
   setActiveTab: (tab: NavTab) => void;
 }
 
+const ALL_NAV_ITEMS: { id: NavTab; label: string; icon: React.FC<{ className?: string }> }[] = [
+  { id: 'dashboard', label: 'لوحة التحكم والإحصائيات', icon: LayoutDashboard },
+  { id: 'branches', label: 'الفروع والحلقات والمعلمين', icon: Building2 },
+  { id: 'students', label: 'الطلاب والتقديم', icon: GraduationCap },
+  { id: 'student_attendance', label: 'تحضير الطلاب', icon: CalendarCheck },
+  { id: 'teacher_attendance', label: 'حضور المعلمين', icon: Clock },
+  { id: 'finance', label: 'التحصيل المالي ومبيعات الكتب', icon: CreditCard },
+  { id: 'points', label: 'النقاط والجوائز', icon: Award },
+  { id: 'discipline', label: 'شؤون الانضباط والمنع', icon: AlertTriangle },
+  { id: 'whatsapp', label: 'رسائل واتساب', icon: MessageSquare },
+  { id: 'reports', label: 'التقارير والطباعة', icon: FileText },
+  { id: 'settings', label: 'الإعدادات وسياسات المدرسة', icon: Settings },
+];
+
 export const Navigation: React.FC<NavigationProps> = ({ activeTab, setActiveTab }) => {
   const { currentUser, canUserAccessModule } = useApp();
-
-  const allNavItems: { id: NavTab; label: string; icon: React.FC<{ className?: string }> }[] = [
-    { id: 'dashboard', label: 'لوحة التحكم والإحصائيات', icon: LayoutDashboard },
-    { id: 'branches', label: 'الفروع والحلقات والمعلمين', icon: Building2 },
-    { id: 'students', label: 'الطلاب والتقديم', icon: GraduationCap },
-    { id: 'student_attendance', label: 'تحضير الطلاب', icon: CalendarCheck },
-    { id: 'teacher_attendance', label: 'حضور المعلمين', icon: Clock },
-    { id: 'finance', label: 'التحصيل المالي ومبيعات الكتب', icon: CreditCard },
-    { id: 'points', label: 'النقاط والجوائز', icon: Award },
-    { id: 'discipline', label: 'شؤون الانضباط والمنع', icon: AlertTriangle },
-    { id: 'whatsapp', label: 'رسائل واتساب', icon: MessageSquare },
-    { id: 'reports', label: 'التقارير والطباعة', icon: FileText },
-    { id: 'settings', label: 'الإعدادات وسياسات المدرسة', icon: Settings },
-  ];
+  const activeBtnRef = useRef<HTMLButtonElement | null>(null);
 
   // Filter items by current user permissions
-  const visibleNavItems = allNavItems.filter(item => canUserAccessModule(item.id));
+  const visibleNavItems = useMemo(() => {
+    return ALL_NAV_ITEMS.filter(item => canUserAccessModule(item.id));
+  }, [currentUser, canUserAccessModule]);
 
   // Auto-redirect if active tab is not accessible
   useEffect(() => {
@@ -62,8 +65,26 @@ export const Navigation: React.FC<NavigationProps> = ({ activeTab, setActiveTab 
     }
   }, [currentUser, activeTab, visibleNavItems, canUserAccessModule, setActiveTab]);
 
+  // تمرير التبويب النشط تلقائياً ليظهر بوضوح في الهواتف والشاشات الضيقة
+  useEffect(() => {
+    if (activeBtnRef.current) {
+      activeBtnRef.current.scrollIntoView({
+        behavior: 'smooth',
+        block: 'nearest',
+        inline: 'center',
+      });
+    }
+  }, [activeTab]);
+
+  if (visibleNavItems.length === 0) {
+    return null;
+  }
+
   return (
-    <nav className="w-full bg-[#FFFFFF] border-b border-[#E8DCCF] overflow-x-auto py-2 px-2 sm:px-4 shadow-xs">
+    <nav 
+      aria-label="التنقل الرئيسي"
+      className="w-full bg-[#FFFFFF] border-b border-[#E8DCCF] overflow-x-auto py-2 px-2 sm:px-4 shadow-xs"
+    >
       <div className="max-w-7xl mx-auto flex items-center justify-start gap-1 sm:gap-2 flex-nowrap w-max min-w-full">
         {visibleNavItems.map(item => {
           const Icon = item.icon;
@@ -71,6 +92,9 @@ export const Navigation: React.FC<NavigationProps> = ({ activeTab, setActiveTab 
           return (
             <button
               key={item.id}
+              ref={isActive ? activeBtnRef : null}
+              type="button"
+              aria-current={isActive ? 'page' : undefined}
               onClick={() => setActiveTab(item.id)}
               className={`relative flex items-center gap-2 px-3.5 py-2 text-xs font-bold rounded-xl transition-all duration-200 cursor-pointer whitespace-nowrap shrink-0 ${
                 isActive
