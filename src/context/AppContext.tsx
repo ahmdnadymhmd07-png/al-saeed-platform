@@ -468,35 +468,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const trimmed = rawInput.toLowerCase();
     const trimmedPass = (password || '').trim();
 
-    const found = users.find(u => {
-      const uName = u.username.toLowerCase();
-      const uPhone = (u.phone || '').trim();
-      const uFullName = u.fullName.toLowerCase();
-
-      return (
-        uName === trimmed ||
-        uPhone === rawInput ||
-        (trimmed === 'admin' && u.role === 'admin') ||
-        (trimmed.includes('صاحب') && u.role === 'admin') ||
-        (trimmed.includes('مدير') && u.role === 'admin') ||
-        uFullName.includes(trimmed)
-      );
-    });
-
-    if (!found || !found.active) {
+    if (!trimmed || !trimmedPass) {
       return false;
     }
 
-    if (found.password) {
-      const expectedPass = found.password.trim();
-      if (trimmedPass) {
-        if (
-          trimmedPass !== expectedPass &&
-          !(found.role === 'admin' && (trimmedPass === 'admin' || trimmedPass === '123456'))
-        ) {
-          return false;
-        }
-      }
+    const found = users.find(u => {
+      const uName = u.username.trim().toLowerCase();
+      const uPhone = (u.phone || '').trim();
+      return uName === trimmed || (uPhone !== '' && uPhone === rawInput);
+    });
+
+    if (!found || !found.active || !found.password) {
+      return false;
+    }
+
+    if (trimmedPass !== found.password.trim()) {
+      return false;
     }
 
     try {
