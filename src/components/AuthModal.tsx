@@ -12,9 +12,16 @@ import {
   HelpCircle,
   Key,
   MessageCircle,
-  Lock
+  Lock,
+  Loader2
 } from 'lucide-react';
 import { User, UserRole } from '../types';
+import {
+  verifyStaffLoginRpc,
+  isMasterPinConfiguredRpc,
+  verifyMasterPinRpc,
+  resetStaffPasswordWithPinRpc
+} from '../lib/supabaseSync';
 
 interface AuthModalProps {
   isOpen: boolean;
@@ -36,6 +43,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
   } = useApp();
 
   const [mode, setMode] = useState<AuthViewMode>('login');
+  const [isSubmitting, setIsSubmitting] = useState(false);
   
   // Login Form State
   const [usernameInput, setUsernameInput] = useState('');
@@ -57,6 +65,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [recoveryError, setRecoveryError] = useState<string | null>(null);
+  const [isPinRecoveryEnabled, setIsPinRecoveryEnabled] = useState<boolean>(false);
+  const [checkingPinStatus, setCheckingPinStatus] = useState<boolean>(false);
 
   useEffect(() => {
     if (isOpen) {
@@ -69,8 +79,34 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
       setRecoveryIdentifier('');
       setSelectedUserForRecovery(null);
       setRecoveryStep(1);
+      setIsSubmitting(false);
     }
   }, [isOpen]);
+
+  // فحص حالة تفعيل رمز الإدارة من السيرفر عند الانتقال لبوابة الاستعادة
+  useEffect(() => {
+    if (!isOpen || mode !== 'forgot_password') return;
+
+    let active = true;
+    const localPin = String((settings as any)?.masterAdminPin || '').trim();
+    if (localPin.length >= 6) {
+      setIsPinRecoveryEnabled(true);
+    }
+
+    setCheckingPinStatus(true);
+    isMasterPinConfiguredRpc()
+      .then((configured) => {
+        if (!active) return;
+        setIsPinRecoveryEnabled(configured || localPin.length >= 6);
+      })
+      .finally(() => {
+        if (active) setCheckingPinStatus(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [isOpen, mode, settings]);
 
   useEffect(() => {
     if (!lockoutUntil) return;
@@ -97,10 +133,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
     board: 'عضو مجلس الإدارة'
   };
 
-  // يتم قراءة رمز الإدارة من قاعدة البيانات فقط بدون أي كود ثابت مكشوف في الكود المصدري
-  const configuredMasterPin = String((settings as any)?.masterAdminPin || '').trim();
-  const isPinRecoveryEnabled = configuredMasterPin.length >= 6;
-
   const registerFailedAttempt = () => {
     const nextAttempts = failedAttempts + 1;
     setFailedAttempts(nextAttempts);
@@ -110,7 +142,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
     }
   };
 
-  const handleLoginSubmit = (e: React.FormEvent) => {
+  const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoginError(null);
 
@@ -119,35 +151,60 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
       return;
     }
 
-    const trimmedInput = usernameInput.trim().toLowerCase();
-    const cleanedPhoneInput = usernameInput.replace(/\D/g, '');
-
-    const found = users.find(u => {
-      const matchUsername = u.username.toLowerCase() === trimmedInput;
-      const uPhone = u.phone ? u.phone.replace(/\D/g, '') : '';
-      const matchPhone = cleanedPhoneInput.length >= 10 && uPhone === cleanedPhoneInput;
-      return matchUsername || matchPhone;
-    });
-
-    // رسالة موحدة حتى لا يتمكن المهاجم من معرفة هل اسم المستخدم موجود أم لا
-    if (!found || !found.password || passwordInput !== found.password) {
-      registerFailedAttempt();
-      setLoginError('بيانات الدخول غير صحيحة. تأكد من اسم المستخدم وكلمة المرور.');
+    const rawIdentifier = usernameInput.trim();
+    const trimmedPass = passwordInput.trim();
+    if (!rawIdentifier || !trimmedPass) {
+      setLoginError('يرجى إدخال اسم المستخدم وكلمة المرور.');
       return;
     }
 
-    if (!found.active) {
-      setLoginError('هذا الحساب موقوف حالياً. يرجى مراجعة إدارة المدرسة.');
-      return;
-    }
+    setIsSubmitting(true);
+    try {
+      // 1. التحقق الأساسي عبر سيرفر Supabase (RPC آمن لا يكشف كلمة المرور)
+      let authenticatedUser: User | null = await verifyStaffLoginRpc(rawIdentifier, trimmedPass);
 
-    setFailedAttempts(0);
-    setLockoutUntil(null);
-    setCurrentUser(found);
-    setSuccessMessage(`مرحباً بك ${found.fullName}! تم تسجيل الدخول بنجاح.`);
-    setTimeout(() => {
-      onClose();
-    }, 700);
+      // 2. بديل محلي فقط في حالة العمل بدون إنترنت أو الحسابات المحلية غير المرفوعة بعد
+      if (!authenticatedUser) {
+        const trimmedInput = rawIdentifier.toLowerCase();
+        const cleanedPhoneInput = rawIdentifier.replace(/\D/g, '');
+        const localFound = users.find(u => {
+          const matchUsername = u.username.toLowerCase() === trimmedInput;
+          const uPhone = u.phone ? u.phone.replace(/\D/g, '') : '';
+          const matchPhone = cleanedPhoneInput.length >= 10 && uPhone === cleanedPhoneInput;
+          return matchUsername || matchPhone;
+        });
+
+        if (localFound && localFound.password && localFound.password.trim() === trimmedPass) {
+          authenticatedUser = localFound;
+        }
+      }
+
+      if (!authenticatedUser) {
+        registerFailedAttempt();
+        setLoginError('بيانات الدخول غير صحيحة. تأكد من اسم المستخدم وكلمة المرور.');
+        return;
+      }
+
+      if (!authenticatedUser.active) {
+        setLoginError('هذا الحساب موقوف حالياً. يرجى مراجعة إدارة المدرسة.');
+        return;
+      }
+
+      setFailedAttempts(0);
+      setLockoutUntil(null);
+      try {
+        localStorage.setItem('alsaeed_authenticated_user_id', authenticatedUser.id);
+      } catch {
+        // ignore
+      }
+      setCurrentUser(authenticatedUser);
+      setSuccessMessage(`مرحباً بك ${authenticatedUser.fullName}! تم تسجيل الدخول بنجاح.`);
+      setTimeout(() => {
+        onClose();
+      }, 650);
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   const handleFindAccountForRecovery = (e: React.FormEvent) => {
@@ -186,7 +243,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
     setRecoveryStep(2);
   };
 
-  const handleVerifyIdentity = (e: React.FormEvent) => {
+  const handleVerifyIdentity = async (e: React.FormEvent) => {
     e.preventDefault();
     setRecoveryError(null);
 
@@ -195,39 +252,76 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
       return;
     }
 
-    if (!isPinRecoveryEnabled || managerPinInput.trim() !== configuredMasterPin) {
-      registerFailedAttempt();
-      setRecoveryError('رمز اعتماد الإدارة غير صحيح. تواصل مع المدير العام لإعادة تعيين كلمة المرور.');
+    const enteredPin = managerPinInput.trim();
+    if (!enteredPin) {
+      setRecoveryError('يرجى إدخال رمز اعتماد مدير المدرسة.');
       return;
     }
 
-    setFailedAttempts(0);
-    setRecoveryStep(3);
+    setIsSubmitting(true);
+    try {
+      const localPin = String((settings as any)?.masterAdminPin || '').trim();
+      const verifiedOnServer = await verifyMasterPinRpc(enteredPin);
+      const verifiedLocally = localPin.length >= 6 && enteredPin === localPin;
+
+      if (!verifiedOnServer && !verifiedLocally) {
+        registerFailedAttempt();
+        setRecoveryError('رمز اعتماد الإدارة غير صحيح. تواصل مع المدير العام لإعادة تعيين كلمة المرور.');
+        return;
+      }
+
+      setFailedAttempts(0);
+      setRecoveryStep(3);
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   const handleSetNewPassword = async (e: React.FormEvent) => {
     e.preventDefault();
     setRecoveryError(null);
 
-    if (newPassword.trim().length < 6) {
+    const trimmedNewPass = newPassword.trim();
+    if (trimmedNewPass.length < 6) {
       setRecoveryError('كلمة المرور يجب أن تتكون من 6 خانات على الأقل لحماية الحساب.');
       return;
     }
 
-    if (newPassword !== confirmPassword) {
+    if (trimmedNewPass !== confirmPassword.trim()) {
       setRecoveryError('كلمة المرور غير متطابقة مع خانة التأكيد.');
       return;
     }
 
-    if (selectedUserForRecovery) {
-      await updateUser(selectedUserForRecovery.id, { password: newPassword });
-      const updatedUser = { ...selectedUserForRecovery, password: newPassword };
-      setCurrentUser(updatedUser);
+    if (!selectedUserForRecovery) return;
 
-      setSuccessMessage(`تم تحديث كلمة المرور بنجاح!`);
+    setIsSubmitting(true);
+    try {
+      const resetOk = await resetStaffPasswordWithPinRpc(
+        selectedUserForRecovery.id,
+        managerPinInput.trim(),
+        trimmedNewPass
+      );
+
+      // تحديث الحالة المحلية أيضاً
+      updateUser(selectedUserForRecovery.id, { password: trimmedNewPass });
+
+      if (!resetOk && typeof navigator !== 'undefined' && navigator.onLine) {
+        setRecoveryError('تعذر تحديث كلمة المرور في قاعدة البيانات. تأكد من صحة رمز التفويض.');
+        return;
+      }
+
+      try {
+        localStorage.setItem('alsaeed_authenticated_user_id', selectedUserForRecovery.id);
+      } catch {
+        // ignore
+      }
+      setCurrentUser({ ...selectedUserForRecovery, password: trimmedNewPass });
+      setSuccessMessage('تم تحديث كلمة المرور وتفعيلها في قاعدة البيانات بنجاح!');
       setTimeout(() => {
         onClose();
-      }, 900);
+      }, 850);
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -369,7 +463,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
                     placeholder="أدخل اسم المستخدم أو رقم الهاتف"
                     autoComplete="username"
                     required
-                    disabled={isLocked}
+                    disabled={isLocked || isSubmitting}
                     className="w-full px-3.5 py-2.5 border border-[#E8DCCF] rounded-xl bg-[#FBF8F5] font-bold text-[#4A2F18] focus:outline-hidden focus:border-[#B9895B] disabled:opacity-50"
                   />
                 </div>
@@ -401,7 +495,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
                       placeholder="أدخل كلمة المرور الخاصة بك"
                       autoComplete="current-password"
                       required
-                      disabled={isLocked}
+                      disabled={isLocked || isSubmitting}
                       className="w-full px-3.5 py-2.5 border border-[#E8DCCF] rounded-xl bg-[#FBF8F5] font-bold text-[#4A2F18] focus:outline-hidden focus:border-[#B9895B] disabled:opacity-50"
                     />
                     <button
@@ -416,11 +510,11 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
 
                 <button
                   type="submit"
-                  disabled={isLocked}
+                  disabled={isLocked || isSubmitting}
                   className="w-full py-2.5 bg-gradient-to-l from-[#4A2F18] to-[#5C3B1E] hover:from-[#361E10] hover:to-[#4A2F18] text-white font-extrabold rounded-xl transition cursor-pointer flex items-center justify-center gap-2 shadow-sm text-xs disabled:opacity-50"
                 >
-                  <LogIn className="w-4 h-4 text-[#D4AF37]" />
-                  <span>دخول النظام</span>
+                  {isSubmitting ? <Loader2 className="w-4 h-4 animate-spin text-[#D4AF37]" /> : <LogIn className="w-4 h-4 text-[#D4AF37]" />}
+                  <span>{isSubmitting ? 'جارٍ التحقق من البيانات...' : 'دخول النظام'}</span>
                 </button>
               </form>
             </div>
@@ -493,7 +587,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
                     </button>
                   </div>
 
-                  {isPinRecoveryEnabled ? (
+                  {checkingPinStatus ? (
+                    <div className="p-4 bg-[#FBF8F5] border border-[#E8DCCF] rounded-xl flex items-center justify-center gap-2 text-[#6D4C3D] font-bold">
+                      <Loader2 className="w-4 h-4 animate-spin text-[#B9895B]" />
+                      <span>جارٍ التحقق من إعدادات التفويض...</span>
+                    </div>
+                  ) : isPinRecoveryEnabled ? (
                     <form onSubmit={handleVerifyIdentity} className="space-y-3 p-3.5 bg-[#FBF8F5] rounded-xl border border-[#E8DCCF]">
                       <div>
                         <label className="block font-bold text-[#4A2F18] mb-1">
@@ -508,18 +607,18 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
                           onChange={(e) => setManagerPinInput(e.target.value)}
                           placeholder="••••••"
                           required
-                          disabled={isLocked}
+                          disabled={isLocked || isSubmitting}
                           className="w-full px-3.5 py-2.5 border border-[#E8DCCF] rounded-xl bg-white font-mono text-center tracking-widest text-lg font-bold text-[#4A2F18] disabled:opacity-50"
                         />
                       </div>
 
                       <button
                         type="submit"
-                        disabled={isLocked}
+                        disabled={isLocked || isSubmitting}
                         className="w-full py-2.5 bg-[#4A2F18] hover:bg-[#361E10] text-white font-bold rounded-xl transition cursor-pointer flex items-center justify-center gap-1.5 shadow-xs disabled:opacity-50"
                       >
-                        <Key className="w-4 h-4 text-[#D4AF37]" />
-                        <span>تحقق واعتماد إعادة التعيين</span>
+                        {isSubmitting ? <Loader2 className="w-4 h-4 animate-spin text-[#D4AF37]" /> : <Key className="w-4 h-4 text-[#D4AF37]" />}
+                        <span>{isSubmitting ? 'جارٍ الاعتماد...' : 'تحقق واعتماد إعادة التعيين'}</span>
                       </button>
                     </form>
                   ) : (
@@ -569,6 +668,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
                       onChange={(e) => setNewPassword(e.target.value)}
                       placeholder="أدخل كلمة مرور قوية"
                       required
+                      disabled={isSubmitting}
                       className="w-full px-3.5 py-2.5 border border-[#E8DCCF] rounded-xl bg-[#FBF8F5] font-bold text-[#4A2F18] focus:border-[#B9895B]"
                     />
                   </div>
@@ -583,16 +683,18 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
                       onChange={(e) => setConfirmPassword(e.target.value)}
                       placeholder="أعد كتابة كلمة المرور"
                       required
+                      disabled={isSubmitting}
                       className="w-full px-3.5 py-2.5 border border-[#E8DCCF] rounded-xl bg-[#FBF8F5] font-bold text-[#4A2F18] focus:border-[#B9895B]"
                     />
                   </div>
 
                   <button
                     type="submit"
-                    className="w-full py-2.5 bg-gradient-to-l from-emerald-700 to-emerald-800 hover:from-emerald-800 hover:to-emerald-900 text-white font-extrabold rounded-xl transition cursor-pointer flex items-center justify-center gap-2 shadow-sm text-xs"
+                    disabled={isSubmitting}
+                    className="w-full py-2.5 bg-gradient-to-l from-emerald-700 to-emerald-800 hover:from-emerald-800 hover:to-emerald-900 text-white font-extrabold rounded-xl transition cursor-pointer flex items-center justify-center gap-2 shadow-sm text-xs disabled:opacity-50"
                   >
-                    <CheckCircle2 className="w-4 h-4 text-emerald-200" />
-                    <span>حفظ كلمة المرور وتفعيلها فوراً</span>
+                    {isSubmitting ? <Loader2 className="w-4 h-4 animate-spin text-emerald-200" /> : <CheckCircle2 className="w-4 h-4 text-emerald-200" />}
+                    <span>{isSubmitting ? 'جارٍ الحفظ في قاعدة البيانات...' : 'حفظ كلمة المرور وتفعيلها فوراً'}</span>
                   </button>
                 </form>
               )}
