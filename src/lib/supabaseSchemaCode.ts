@@ -1,11 +1,11 @@
 // =========================================================================
 // منصة السعيد — نظام إدارة المدارس القرآنية
-// استعلامات SQL Schema الشاملة لإنشاء كافة جداول منصة السعيد في Supabase
+// استعلامات SQL Schema الشاملة والمؤمّنة لإنشاء كافة جداول منصة السعيد في Supabase
 // =========================================================================
 
 export const SUPABASE_SQL_SCHEMA = `-- =========================================================================
 -- منصة السعيد — نظام إدارة المدارس القرآنية
--- ملف مخطط قاعدة البيانات الشامل (Supabase SQL Schema)
+-- ملف مخطط قاعدة البيانات الشامل والمؤمّن (Supabase SQL Schema)
 -- متوافق 100% مع نموذج بيانات وتطبيق منصة السعيد
 -- قم بنسخ هذا الملف بالكامل وتشغيله داخل Supabase -> SQL Editor -> New Query -> Run
 -- =========================================================================
@@ -39,7 +39,7 @@ CREATE TABLE IF NOT EXISTS public.users (
     branch_ids JSONB DEFAULT '["all"]'::jsonb,
     allowed_modules JSONB,
     phone TEXT,
-    password TEXT DEFAULT '123456',
+    password TEXT,
     active BOOLEAN DEFAULT TRUE,
     created_at TIMESTAMPTZ DEFAULT NOW(),
     updated_at TIMESTAMPTZ DEFAULT NOW()
@@ -97,6 +97,9 @@ CREATE TABLE IF NOT EXISTS public.students (
     id TEXT PRIMARY KEY,
     branch_id TEXT REFERENCES public.branches(id) ON DELETE SET NULL,
     full_name TEXT NOT NULL,
+    national_id TEXT,
+    birth_date TEXT,
+    gender TEXT DEFAULT 'male',
     grade TEXT,
     stage TEXT DEFAULT 'primary',
     guardian_phone TEXT NOT NULL,
@@ -341,14 +344,112 @@ CREATE TABLE IF NOT EXISTS public.settings (
     report_director_title TEXT,
     report_stamp_text TEXT,
     report_gate_notes TEXT,
+    master_admin_pin TEXT DEFAULT '',
     updated_at TIMESTAMPTZ DEFAULT NOW()
 );
 
 -- =========================================================================
--- إتاحة صلاحيات القراءة والكتابة والتحديث (RLS Policies)
+-- دوال المصادقة الآمنة داخل السيرفر (Security Definer RPC Functions)
 -- =========================================================================
 
--- تفعيل RLS على كافة الجداول
+CREATE OR REPLACE FUNCTION public.verify_staff_login(p_identifier text, p_password text)
+RETURNS SETOF public.users
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  RETURN QUERY
+  SELECT u.*
+  FROM public.users u
+  WHERE u.active = TRUE
+    AND (
+      LOWER(TRIM(u.username)) = LOWER(TRIM(p_identifier))
+      OR (u.phone IS NOT NULL AND TRIM(u.phone) <> '' AND TRIM(u.phone) = TRIM(p_identifier))
+    )
+    AND u.password IS NOT NULL
+    AND TRIM(u.password) = TRIM(p_password)
+  LIMIT 1;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.is_master_pin_configured()
+RETURNS boolean
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_pin text;
+BEGIN
+  SELECT master_admin_pin INTO v_pin
+  FROM public.settings
+  WHERE id = 'main_settings'
+  LIMIT 1;
+
+  RETURN v_pin IS NOT NULL AND TRIM(v_pin) <> '';
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.verify_master_pin(p_pin text)
+RETURNS boolean
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_pin text;
+BEGIN
+  SELECT master_admin_pin INTO v_pin
+  FROM public.settings
+  WHERE id = 'main_settings'
+  LIMIT 1;
+
+  IF v_pin IS NULL OR TRIM(v_pin) = '' THEN
+    RETURN FALSE;
+  END IF;
+
+  RETURN TRIM(v_pin) = TRIM(p_pin);
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.reset_staff_password_with_pin(
+  p_user_id text,
+  p_pin text,
+  p_new_password text
+)
+RETURNS boolean
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  IF NOT public.verify_master_pin(p_pin) THEN
+    RETURN FALSE;
+  END IF;
+
+  IF p_new_password IS NULL OR LENGTH(TRIM(p_new_password)) < 6 THEN
+    RETURN FALSE;
+  END IF;
+
+  UPDATE public.users
+  SET password = TRIM(p_new_password),
+      updated_at = NOW()
+  WHERE id = p_user_id AND active = TRUE;
+
+  RETURN FOUND;
+END;
+$$;
+
+GRANT EXECUTE ON FUNCTION public.verify_staff_login(text, text) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.is_master_pin_configured() TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.verify_master_pin(text) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.reset_staff_password_with_pin(text, text, text) TO anon, authenticated;
+
+-- =========================================================================
+-- إتاحة صلاحيات القراءة والكتابة والتحديث المؤمّنة (RLS & Column Security)
+-- =========================================================================
+
 ALTER TABLE public.branches ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.users ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.departments ENABLE ROW LEVEL SECURITY;
@@ -372,7 +473,11 @@ ALTER TABLE public.message_logs ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.audit_logs ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.settings ENABLE ROW LEVEL SECURITY;
 
--- سياسات الوصول الشامل (Full Access for Anonymous / Authenticated Clients)
+-- حجب قراءة كلمات المرور ورمز الإدارة عبر الـ API العام نهائياً
+REVOKE SELECT (password) ON public.users FROM anon, authenticated;
+REVOKE SELECT (master_admin_pin) ON public.settings FROM anon, authenticated;
+
+-- قصر الوصول للجداول على الجلسات المصادق عليها فقط
 DO $$
 DECLARE
     tbl text;
@@ -383,9 +488,13 @@ BEGIN
         WHERE schemaname = 'public'
     LOOP
         EXECUTE format('DROP POLICY IF EXISTS "Allow all access" ON public.%I', tbl);
-        EXECUTE format('CREATE POLICY "Allow all access" ON public.%I FOR ALL USING (true) WITH CHECK (true)', tbl);
+        EXECUTE format('DROP POLICY IF EXISTS "Authenticated users access" ON public.%I', tbl);
+        EXECUTE format(
+          'CREATE POLICY "Authenticated users access" ON public.%I FOR ALL TO authenticated USING (auth.uid() IS NOT NULL) WITH CHECK (auth.uid() IS NOT NULL)',
+          tbl
+        );
     END LOOP;
 END $$;
 
-COMMENT ON TABLE public.students IS 'جداول منصة السعيد — متوافقة بالكامل مع قاعدة بيانات Supabase الحقيقية';
+COMMENT ON TABLE public.students IS 'جداول منصة السعيد — مؤمّنة بالكامل ومتوافقة مع قاعدة بيانات Supabase الحقيقية';
 `;
