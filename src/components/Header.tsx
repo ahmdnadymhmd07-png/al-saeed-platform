@@ -3,7 +3,7 @@ import { useApp } from '../context/AppContext';
 import { ShieldAlert, Building2, UserCircle, Printer, LogIn, LogOut } from 'lucide-react';
 import { AuthModal } from './AuthModal';
 import { NavTab } from './Navigation';
-import { SearchableSelect, SearchableSelectOption } from './StudentsView';
+import { SearchableSelect, SearchableSelectOption } from '../views/StudentsView';
 
 interface HeaderProps {
   onOpenGateReport: () => void;
