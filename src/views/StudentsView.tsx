@@ -63,7 +63,6 @@ export const SearchableSelect: React.FC<SearchableSelectProps> = ({
     [options, value]
   );
 
-  // توحيد الحروف العربية لتسهيل البحث (أ، إ، آ -> ا / ة -> هـ / ي -> ى)
   const normalizeArabic = (text: string) =>
     text
       .toLowerCase()
@@ -103,7 +102,6 @@ export const SearchableSelect: React.FC<SearchableSelectProps> = ({
     }
   }, [isOpen]);
 
-  // تجميع العناصر حسب المجموعة إن وُجدت
   const groupedItems = useMemo(() => {
     const groupsMap = new Map<string, SearchableSelectOption[]>();
     filteredOptions.forEach((opt) => {
@@ -132,7 +130,6 @@ export const SearchableSelect: React.FC<SearchableSelectProps> = ({
 
       {isOpen && (
         <div className="absolute z-50 mt-1 w-full min-w-[230px] bg-white rounded-xl border border-[#D8C3AE] shadow-xl overflow-hidden">
-          {/* حقل البحث العلوي */}
           <div className="p-2 bg-[#FBF8F5] border-b border-[#E8DCCF] flex items-center gap-1.5">
             <Search className="w-3.5 h-3.5 text-[#8C6D53] shrink-0" />
             <input
@@ -154,7 +151,6 @@ export const SearchableSelect: React.FC<SearchableSelectProps> = ({
             )}
           </div>
 
-          {/* قائمة الخيارات */}
           <div className="max-h-56 overflow-y-auto divide-y divide-[#F6EEE4]">
             {filteredOptions.length === 0 ? (
               <div className="py-5 px-3 text-center text-[11px] text-[#8C6D53]">
@@ -210,7 +206,6 @@ export const SearchableSelect: React.FC<SearchableSelectProps> = ({
   );
 };
 
-// القائمة الموحدة للصفوف الدراسية وربط كل صف بمرحلته المالية تلقائياً
 export const GRADE_GROUPS: {
   groupLabel: string;
   stage: EducationalStage;
@@ -281,7 +276,6 @@ const checkIsFemale = (genderValue: string | undefined | null): boolean => {
   return normalized === 'female' || normalized === 'أنثى' || normalized === 'أنثي';
 };
 
-// دالة ذكية لتحليل الرقم القومي المصري واستخراج تاريخ الميلاد والحساب الدقيق للعمر
 const parseNationalId = (nationalId: string) => {
   if (!nationalId || nationalId.length !== 14) return null;
 
@@ -377,17 +371,20 @@ export const StudentsView: React.FC<StudentsViewProps> = ({ onSelectStudent, onP
   const [tahfeezGroupId, setTahfeezGroupId] = useState(groups.find(g => g.departmentId === 'tahfeez')?.id || '');
   const [tarbawiGroupId, setTarbawiGroupId] = useState(groups.find(g => g.departmentId === 'tarbawi')?.id || '');
   const [guardianPhone, setGuardianPhone] = useState('');
+  
+  // حالات الإعفاء واليتيم المتبادلة
   const [isOrphan, setIsOrphan] = useState(false);
+  const [hasSpecialFeeException, setHasSpecialFeeException] = useState(false);
   const [feeMode, setFeeMode] = useState<FeeMode>('normal');
   const [feeDiscountAmount, setFeeDiscountAmount] = useState<number>(0);
   const [feeReason, setFeeReason] = useState('');
+
   const [familyId, setFamilyId] = useState<string>('');
   const [joinDate, setJoinDate] = useState(new Date().toISOString().slice(0, 10));
   const [notes, setNotes] = useState('');
   const [agreementAccepted, setAgreementAccepted] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
-  // خيارات الصفوف الدراسية للقائمة القابلة للبحث
   const gradeOptions: SearchableSelectOption[] = useMemo(() => {
     const list: SearchableSelectOption[] = [];
     if (grade && !ALL_STANDARD_GRADES.includes(grade)) {
@@ -405,7 +402,6 @@ export const StudentsView: React.FC<StudentsViewProps> = ({ onSelectStudent, onP
     return list;
   }, [grade]);
 
-  // خيارات حلقات التحفيظ القابلة للبحث (تبحث باسم الحلقة أو اسم المعلم)
   const tahfeezGroupOptions: SearchableSelectOption[] = useMemo(() => {
     return groups
       .filter((g) => g.departmentId === 'tahfeez' && (g.branchId === studentBranchId || !g.branchId))
@@ -419,7 +415,6 @@ export const StudentsView: React.FC<StudentsViewProps> = ({ onSelectStudent, onP
       });
   }, [groups, teachers, studentBranchId]);
 
-  // خيارات مجموعات لقاء الجمعة التربوي القابلة للبحث
   const tarbawiGroupOptions: SearchableSelectOption[] = useMemo(() => {
     return groups
       .filter((g) => g.departmentId === 'tarbawi' && (g.branchId === studentBranchId || !g.branchId))
@@ -433,7 +428,6 @@ export const StudentsView: React.FC<StudentsViewProps> = ({ onSelectStudent, onP
       });
   }, [groups, teachers, studentBranchId]);
 
-  // خيارات فلتر الحلقات في الشريط العلوي
   const filterGroupOptions: SearchableSelectOption[] = useMemo(() => {
     const list: SearchableSelectOption[] = [{ value: 'all', label: 'جميع الحلقات' }];
     groups.forEach((g) => {
@@ -448,7 +442,6 @@ export const StudentsView: React.FC<StudentsViewProps> = ({ onSelectStudent, onP
     return list;
   }, [groups, teachers]);
 
-  // دالة التعامل مع كتابة الرقم القومي
   const handleNationalIdChange = (val: string) => {
     const cleaned = val.replace(/\D/g, '').slice(0, 14);
     setNationalId(cleaned);
@@ -523,7 +516,6 @@ export const StudentsView: React.FC<StudentsViewProps> = ({ onSelectStudent, onP
     setGuardianPhone(val);
   };
 
-  // عند تغيير المرحلة يدوياً يتم اختيار أول صف مناسب لها
   const handleStageChange = (newStage: EducationalStage) => {
     setStage(newStage);
     if (newStage === 'primary') setGrade('الصف الرابع الابتدائي');
@@ -531,10 +523,42 @@ export const StudentsView: React.FC<StudentsViewProps> = ({ onSelectStudent, onP
     else setGrade('الصف الأول الثانوي');
   };
 
-  // عند اختيار الصف من القائمة المنسدلة يتم ضبط المرحلة الدراسية تلقائياً
   const handleGradeChange = (newGrade: string) => {
     setGrade(newGrade);
     setStage(getStageForGrade(newGrade));
+  };
+
+  // التبديل المتبادل: اختيار يتيم يُخفي خيار الإعفاء العام، والعكس صحيح
+  const handleToggleOrphan = (checked: boolean) => {
+    setIsOrphan(checked);
+    if (checked) {
+      setHasSpecialFeeException(false);
+      setFeeMode('exempt');
+      setFeeDiscountAmount(0);
+      if (!feeReason || feeReason === 'غير مقتدر مادياً') {
+        setFeeReason('إعفاء أيتام');
+      }
+    } else {
+      setFeeMode('normal');
+      setFeeDiscountAmount(0);
+      setFeeReason('');
+    }
+  };
+
+  const handleToggleFeeException = (checked: boolean) => {
+    setHasSpecialFeeException(checked);
+    if (checked) {
+      setIsOrphan(false);
+      setFeeMode('exempt');
+      setFeeDiscountAmount(0);
+      if (!feeReason || feeReason === 'إعفاء أيتام') {
+        setFeeReason('غير مقتدر مادياً');
+      }
+    } else {
+      setFeeMode('normal');
+      setFeeDiscountAmount(0);
+      setFeeReason('');
+    }
   };
 
   const resetFormFields = () => {
@@ -548,6 +572,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({ onSelectStudent, onP
     setGrade('الصف الرابع الابتدائي');
     setGuardianPhone('');
     setIsOrphan(false);
+    setHasSpecialFeeException(false);
     setFeeMode('normal');
     setFeeDiscountAmount(0);
     setFeeReason('');
@@ -585,10 +610,17 @@ export const StudentsView: React.FC<StudentsViewProps> = ({ onSelectStudent, onP
     setTahfeezGroupId(student.tahfeezGroupId || '');
     setTarbawiGroupId(student.tarbawiGroupId || '');
     setGuardianPhone(student.guardianPhone);
-    setIsOrphan(student.isOrphan || false);
-    setFeeMode(student.feeMode || 'normal');
+
+    const orphanFlag = Boolean(student.isOrphan);
+    const currentFeeMode = student.feeMode || 'normal';
+    const isSpecialException = !orphanFlag && (currentFeeMode === 'exempt' || currentFeeMode === 'discount');
+
+    setIsOrphan(orphanFlag);
+    setHasSpecialFeeException(isSpecialException);
+    setFeeMode(orphanFlag || isSpecialException ? (currentFeeMode === 'normal' ? 'exempt' : currentFeeMode) : 'normal');
     setFeeDiscountAmount(student.feeDiscountAmount || 0);
     setFeeReason(student.feeReason || '');
+
     setFamilyId(student.familyId || '');
     setJoinDate(student.joinDate || new Date().toISOString().slice(0, 10));
     setNotes(student.notes || '');
@@ -624,6 +656,17 @@ export const StudentsView: React.FC<StudentsViewProps> = ({ onSelectStudent, onP
       finalPhone = '20' + finalPhone;
     }
 
+    const hasAnyFeeSpecial = isOrphan || hasSpecialFeeException;
+    if (hasAnyFeeSpecial && feeMode === 'discount' && (!feeDiscountAmount || feeDiscountAmount <= 0)) {
+      setFormError('يرجى إدخال قيمة الخصم بالجنيه');
+      return;
+    }
+
+    if (hasSpecialFeeException && !feeReason.trim()) {
+      setFormError('يرجى كتابة سبب الإعفاء أو الخصم (مثل: غير مقتدر مادياً / بحث اجتماعي)');
+      return;
+    }
+
     if (!agreementAccepted) {
       setFormError('يجب تأكيد اطلاع ولي الأمر على شروط الالتحاق والموافقة عليها');
       return;
@@ -632,6 +675,12 @@ export const StudentsView: React.FC<StudentsViewProps> = ({ onSelectStudent, onP
     setIsSubmitting(true);
 
     try {
+      const finalFeeMode: FeeMode = hasAnyFeeSpecial ? feeMode : 'normal';
+      const finalDiscountAmount = finalFeeMode === 'discount' ? feeDiscountAmount : 0;
+      const finalReason = hasAnyFeeSpecial
+        ? (feeReason.trim() || (isOrphan ? 'إعفاء أيتام' : 'غير مقتدر مادياً'))
+        : '';
+
       const studentData = {
         branchId: studentBranchId,
         fullName: fullName.trim(),
@@ -642,9 +691,9 @@ export const StudentsView: React.FC<StudentsViewProps> = ({ onSelectStudent, onP
         stage,
         guardianPhone: finalPhone,
         isOrphan,
-        feeMode: isOrphan ? feeMode : 'normal',
-        feeDiscountAmount: isOrphan ? feeDiscountAmount : 0,
-        feeReason: isOrphan ? feeReason : '',
+        feeMode: finalFeeMode,
+        feeDiscountAmount: finalDiscountAmount,
+        feeReason: finalReason,
         familyId: familyId || (detectedSiblings.length > 0 ? (detectedSiblings[0].familyId || detectedSiblings[0].id) : undefined),
         joinDate,
         notes: notes.trim(),
@@ -677,7 +726,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({ onSelectStudent, onP
   };
 
   const handleExportCSV = () => {
-    const headers = ['المعرف', 'الاسم رباعي', 'الرقم القومي', 'تاريخ الميلاد', 'النوع', 'المرحلة', 'الصف', 'هاتف ولي الأمر', 'اليتيم', 'حالة الاشتراك', 'الحالة'];
+    const headers = ['المعرف', 'الاسم رباعي', 'الرقم القومي', 'تاريخ الميلاد', 'النوع', 'المرحلة', 'الصف', 'هاتف ولي الأمر', 'اليتيم', 'حالة الاشتراك', 'سبب الإعفاء/الخصم', 'الحالة'];
     const rows = filteredStudents.map(s => {
       const isFemale = checkIsFemale(s.gender);
       return [
@@ -691,6 +740,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({ onSelectStudent, onP
         s.guardianPhone,
         s.isOrphan ? 'يتيم' : 'غير يتيم',
         s.feeMode,
+        `"${s.feeReason || ''}"`,
         s.status
       ];
     });
@@ -704,6 +754,8 @@ export const StudentsView: React.FC<StudentsViewProps> = ({ onSelectStudent, onP
     link.click();
     document.body.removeChild(link);
   };
+
+  const showFeeDetailsBox = isOrphan || hasSpecialFeeException;
 
   return (
     <div className="space-y-6">
@@ -900,7 +952,6 @@ export const StudentsView: React.FC<StudentsViewProps> = ({ onSelectStudent, onP
                 />
               </div>
 
-              {/* حقل الرقم القومي وتاريخ الميلاد والعمر المحسوب أوتوماتيكياً */}
               <div className="p-3.5 bg-[#F6EEE4] rounded-xl border border-[#E8DCCF] space-y-3">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
@@ -969,7 +1020,6 @@ export const StudentsView: React.FC<StudentsViewProps> = ({ onSelectStudent, onP
                 </div>
               </div>
 
-              {/* المرحلة الدراسية والصف الدراسي (قائمة منسدلة قابلة للبحث السريع) */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-bold text-[#4A2F18] mb-1">
@@ -1041,7 +1091,6 @@ export const StudentsView: React.FC<StudentsViewProps> = ({ onSelectStudent, onP
                 </div>
               </div>
 
-              {/* رقم ولي الأمر وربط الإخوة */}
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-bold text-[#4A2F18] mb-1">
@@ -1088,32 +1137,55 @@ export const StudentsView: React.FC<StudentsViewProps> = ({ onSelectStudent, onP
                 </div>
               </div>
 
-              <div className="p-3 bg-amber-50/70 border border-amber-200 rounded-xl space-y-2.5">
-                <div className="flex items-center gap-2">
-                  <input
-                    type="checkbox"
-                    id="isOrphanCheckbox"
-                    checked={isOrphan}
-                    onChange={(e) => setIsOrphan(e.target.checked)}
-                    className="w-4 h-4 text-[#4A2F18] rounded cursor-pointer"
-                  />
-                  <label htmlFor="isOrphanCheckbox" className="text-xs font-bold text-[#4A2F18] cursor-pointer">
-                    الطالب يتيم (تحديد حالة الدفع أو الخصم/الإعفاء)
-                  </label>
+              {/* صندوق نظام السداد والإعفاءات (خياران متبادلان: يتيم أو معفى/خصم لغير مقتدر) */}
+              <div className="p-3.5 bg-amber-50/70 border border-amber-200 rounded-xl space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  {/* الخيار الأول: الطالب يتيم (يختفي لو تم اختيار معفى/خصم عام) */}
+                  {!hasSpecialFeeException && (
+                    <label htmlFor="isOrphanCheckbox" className="flex items-center gap-2 text-xs font-bold text-[#4A2F18] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        id="isOrphanCheckbox"
+                        checked={isOrphan}
+                        onChange={(e) => handleToggleOrphan(e.target.checked)}
+                        className="w-4 h-4 text-[#4A2F18] rounded cursor-pointer"
+                      />
+                      <span>الطالب يتيم (إعفاء أو خصم أيتام)</span>
+                    </label>
+                  )}
+
+                  {/* الخيار الثاني: معفى أو خصم مالي (يختفي لو تم اختيار الطالب يتيم) */}
+                  {!isOrphan && (
+                    <label htmlFor="isExemptCheckbox" className="flex items-center gap-2 text-xs font-bold text-[#4A2F18] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        id="isExemptCheckbox"
+                        checked={hasSpecialFeeException}
+                        onChange={(e) => handleToggleFeeException(e.target.checked)}
+                        className="w-4 h-4 text-[#4A2F18] rounded cursor-pointer"
+                      />
+                      <span>طالب معفى / خصم مالي (غير مقتدر أو استثناء)</span>
+                    </label>
+                  )}
+
+                  {!showFeeDetailsBox && (
+                    <span className="text-[11px] font-bold text-emerald-800 bg-emerald-50 px-2.5 py-0.5 rounded-md border border-emerald-200">
+                      نظام السداد الافتراضي: يدفع كاملاً
+                    </span>
+                  )}
                 </div>
 
-                {isOrphan && (
-                  <div className="grid grid-cols-3 gap-2 pt-1 border-t border-amber-200">
+                {showFeeDetailsBox && (
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-2 border-t border-amber-200">
                     <div>
                       <label className="block text-[11px] font-bold text-[#4A2F18] mb-1">حالة السداد</label>
                       <select
-                        value={feeMode}
+                        value={feeMode === 'normal' ? 'exempt' : feeMode}
                         onChange={(e) => setFeeMode(e.target.value as FeeMode)}
-                        className="w-full px-2 py-1 text-xs rounded border border-amber-300 bg-white"
+                        className="w-full px-2 py-1.5 text-xs rounded-lg border border-amber-300 bg-white font-bold text-[#4A2F18]"
                       >
-                        <option value="normal">يدفع كاملاً</option>
-                        <option value="discount">خصم بمبلغ محدد</option>
                         <option value="exempt">معفى بالكامل (100%)</option>
+                        <option value="discount">خصم بمبلغ محدد</option>
                       </select>
                     </div>
 
@@ -1122,21 +1194,25 @@ export const StudentsView: React.FC<StudentsViewProps> = ({ onSelectStudent, onP
                         <label className="block text-[11px] font-bold text-[#4A2F18] mb-1">قيمة الخصم (ج)</label>
                         <input
                           type="number"
-                          value={feeDiscountAmount}
+                          min={1}
+                          value={feeDiscountAmount || ''}
                           onChange={(e) => setFeeDiscountAmount(Number(e.target.value))}
-                          className="w-full px-2 py-1 text-xs rounded border border-amber-300 bg-white tabular-nums"
+                          placeholder="مثال: 25"
+                          className="w-full px-2 py-1.5 text-xs rounded-lg border border-amber-300 bg-white tabular-nums font-bold"
                         />
                       </div>
                     )}
 
-                    <div className={feeMode === 'discount' ? 'col-span-1' : 'col-span-2'}>
-                      <label className="block text-[11px] font-bold text-[#4A2F18] mb-1">سبب الاستثناء / الإعفاء</label>
+                    <div className={feeMode === 'discount' ? 'sm:col-span-1' : 'sm:col-span-2'}>
+                      <label className="block text-[11px] font-bold text-[#4A2F18] mb-1">
+                        سبب الاستثناء / الإعفاء {hasSpecialFeeException && <span className="text-red-600">*</span>}
+                      </label>
                       <input
                         type="text"
-                        placeholder="سبب اعتمده المدير أو المشرف"
+                        placeholder={isOrphan ? 'مثال: إعفاء أيتام' : 'مثال: غير مقتدر مادياً / بحث اجتماعي'}
                         value={feeReason}
                         onChange={(e) => setFeeReason(e.target.value)}
-                        className="w-full px-2 py-1 text-xs rounded border border-amber-300 bg-white"
+                        className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-amber-300 bg-white"
                       />
                     </div>
                   </div>
@@ -1338,9 +1414,23 @@ export const StudentsView: React.FC<StudentsViewProps> = ({ onSelectStudent, onP
 
                       <td className="py-3 px-3">
                         {student.feeMode === 'exempt' ? (
-                          <span className="text-emerald-700 font-bold text-[11px]">معفى (0 ج)</span>
+                          <div>
+                            <span className="text-emerald-700 font-bold text-[11px] block">معفى (0 ج)</span>
+                            {student.feeReason && (
+                              <span className="text-[10px] text-[#8C6D53] block truncate max-w-[110px]" title={student.feeReason}>
+                                {student.feeReason}
+                              </span>
+                            )}
+                          </div>
                         ) : student.feeMode === 'discount' ? (
-                          <span className="text-blue-700 font-bold text-[11px]">خصم {student.feeDiscountAmount} ج</span>
+                          <div>
+                            <span className="text-blue-700 font-bold text-[11px] block">خصم {student.feeDiscountAmount} ج</span>
+                            {student.feeReason && (
+                              <span className="text-[10px] text-[#8C6D53] block truncate max-w-[110px]" title={student.feeReason}>
+                                {student.feeReason}
+                              </span>
+                            )}
+                          </div>
                         ) : (
                           <span className="text-[#4A2F18] text-[11px]">كامل</span>
                         )}
