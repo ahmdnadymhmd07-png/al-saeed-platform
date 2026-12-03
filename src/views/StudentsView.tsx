@@ -482,6 +482,72 @@ export const StudentsView: React.FC<StudentsViewProps> = ({ onSelectStudent, onP
     });
   }, [guardianPhone, fullName, students, editingStudentId]);
 
+  // خيارات القائمة المنسدلة القابلة للبحث لربط الإخوة والأسر
+  const familyAndSiblingsOptions: SearchableSelectOption[] = useMemo(() => {
+    const list: SearchableSelectOption[] = [
+      {
+        value: '',
+        label: 'طالب منفرد (بدون أسرة مسجلة)',
+        subLabel: 'لا يُطبّق عليه خصم الإخوة'
+      }
+    ];
+
+    const addedValues = new Set<string>(['']);
+
+    // 1. الأشقاء المكتشفون تلقائياً برقم الهاتف أو اسم الأب
+    detectedSiblings.forEach((s) => {
+      const val = s.familyId || s.id;
+      if (!addedValues.has(val)) {
+        addedValues.add(val);
+        list.push({
+          value: val,
+          label: `شقيق/ة: ${s.fullName}`,
+          subLabel: `${s.grade}${s.guardianPhone ? ` • هاتف: ${s.guardianPhone}` : ''}`,
+          group: 'أشقاء مكتشفون تلقائياً'
+        });
+      }
+    });
+
+    // 2. الأسر المسجلة في النظام
+    families.forEach((f) => {
+      if (!addedValues.has(f.id)) {
+        addedValues.add(f.id);
+        const subParts = [
+          f.guardianPhone ? `هاتف: ${f.guardianPhone}` : '',
+          f.note || ''
+        ].filter(Boolean);
+        list.push({
+          value: f.id,
+          label: f.familyName,
+          subLabel: subParts.join(' • ') || undefined,
+          group: 'الأسر المسجلة بالنظام'
+        });
+      }
+    });
+
+    // 3. الطلاب النشطون بالفرع (للبحث السريع وربط أي شقيق غير مدرج في جدول الأسر)
+    students
+      .filter((s) => {
+        if (editingStudentId && s.id === editingStudentId) return false;
+        if (s.status === 'left' || s.status === 'dropped') return false;
+        return !studentBranchId || s.branchId === studentBranchId;
+      })
+      .forEach((s) => {
+        const val = s.familyId || s.id;
+        if (!addedValues.has(val)) {
+          addedValues.add(val);
+          list.push({
+            value: val,
+            label: s.fullName,
+            subLabel: `${s.grade}${s.guardianPhone ? ` • ${s.guardianPhone}` : ''}`,
+            group: 'ربط بطالب مسجل بالفرع'
+          });
+        }
+      });
+
+    return list;
+  }, [detectedSiblings, families, students, studentBranchId, editingStudentId]);
+
   const filteredStudents = useMemo(() => {
     return students.filter(s => {
       const isFemale = checkIsFemale(s.gender);
@@ -1114,7 +1180,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({ onSelectStudent, onP
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-bold text-[#4A2F18] mb-1">
                     رقم ولي الأمر - الأب/الأم (واتساب) <span className="text-red-600">*</span>
@@ -1134,23 +1200,13 @@ export const StudentsView: React.FC<StudentsViewProps> = ({ onSelectStudent, onP
                   <label className="block text-xs font-bold text-[#4A2F18] mb-1">
                     ربط الإخوة (الأسرة لخصم 10 ج)
                   </label>
-                  <select
+                  <SearchableSelect
+                    options={familyAndSiblingsOptions}
                     value={familyId}
-                    onChange={(e) => setFamilyId(e.target.value)}
-                    className="w-full px-3 py-2 text-xs rounded-lg border border-[#E8DCCF] bg-[#FBF8F5] font-medium text-[#4A2F18]"
-                  >
-                    <option value="">طالب منفرد (بدون أسرة مسجلة)</option>
-
-                    {detectedSiblings.map(s => (
-                      <option key={s.id} value={s.familyId || s.id}>
-                        شقيق/ة مسجل/ة: {s.fullName} ({s.grade})
-                      </option>
-                    ))}
-
-                    {families.map(f => (
-                      <option key={f.id} value={f.id}>{f.familyName} ({f.note})</option>
-                    ))}
-                  </select>
+                    onChange={setFamilyId}
+                    placeholder="طالب منفرد (بدون أسرة مسجلة)"
+                    searchPlaceholder="ابحث باسم الشقيق، الأسرة، أو الهاتف..."
+                  />
 
                   {detectedSiblings.length > 0 && (
                     <span className="text-[10px] text-emerald-700 font-bold block mt-1">
