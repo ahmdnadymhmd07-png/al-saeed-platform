@@ -1226,7 +1226,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return newPayment;
   };
 
-  const generateMonthlyDues = (month: string) => {
+const generateMonthlyDues = (month: string) => {
     const now = new Date().toISOString();
     const createdDues: Due[] = [];
 
@@ -1236,6 +1236,61 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         familyCounts[s.familyId] = (familyCounts[s.familyId] || 0) + 1;
       }
     });
+
+    students.filter(s => s.status === 'active').forEach(s => {
+      const exists = dues.some(d => d.studentId === s.id && d.month === month && d.kind === 'subscription');
+      if (exists) return;
+
+      const stagePlan = settings.feePlans.find(p => p.stage === s.stage) || settings.feePlans[0];
+      const grossAmount = stagePlan.monthlyAmount;
+
+      // حساب الإعفاء أو الخصم سواء كان الطالب يتيماً أو غير مقتدر/مستثنى
+      let exemptionOrDiscount = 0;
+      if (s.feeMode === 'exempt') {
+        exemptionOrDiscount = grossAmount;
+      } else if (s.feeMode === 'discount') {
+        exemptionOrDiscount = Math.min(grossAmount, s.feeDiscountAmount || 0);
+      } else if (s.isOrphan) {
+        // أمان إضافي: لو مسجل يتيم بحالة normal يُعفى تلقائياً
+        exemptionOrDiscount = grossAmount;
+      }
+
+      // خصم الإخوة يُطبق فقط إذا كان الطالب غير معفى بالكامل
+      let siblingDiscount = 0;
+      if (s.feeMode !== 'exempt' && s.familyId && (familyCounts[s.familyId] || 0) >= 2) {
+        const count = familyCounts[s.familyId];
+        siblingDiscount = Math.round((settings.siblingDiscountAmount / count) * 100) / 100;
+      }
+
+      const netAmount = Math.max(0, grossAmount - exemptionOrDiscount - siblingDiscount);
+
+      const dueItem: Due = {
+        id: 'due_' + s.id + '_' + month,
+        branchId: s.branchId,
+        studentId: s.id,
+        month,
+        kind: 'subscription',
+        grossAmount,
+        orphanDiscount: exemptionOrDiscount,
+        siblingDiscount,
+        amount: netAmount,
+        paidAmount: 0,
+        status: netAmount === 0 ? 'paid' : 'unpaid',
+        dueDate: `${month}-${String(settings.dueDay).padStart(2, '0')}`,
+        createdAt: now
+      };
+
+      createdDues.push(dueItem);
+    });
+
+    if (createdDues.length > 0) {
+      setDues(prev => [...prev, ...createdDues]);
+      createdDues.forEach(d => {
+        upsertRecord('dues', mappers.due.toDb(d));
+      });
+      addAuditLog('توليد استحقاقات شهرية', `توليد استحقاقات شهر ${month} لعدد ${createdDues.length} طالب`);
+    }
+  };
 
     students.filter(s => s.status === 'active').forEach(s => {
       const exists = dues.some(d => d.studentId === s.id && d.month === month && d.kind === 'subscription');
