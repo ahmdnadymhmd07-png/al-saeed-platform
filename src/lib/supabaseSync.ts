@@ -161,7 +161,7 @@ export const mappers = {
       branch_ids: u.branchIds,
       allowed_modules: u.allowedModules || null,
       phone: u.phone || null,
-      password: u.password || '123456',
+      password: u.password || null,
       active: u.active
     }),
     fromDb: (r: any): User => ({
@@ -726,7 +726,8 @@ export const mappers = {
       report_finance_title: s.reportFinanceTitle || null,
       report_director_title: s.reportDirectorTitle || null,
       report_stamp_text: s.reportStampText || null,
-      report_gate_notes: s.reportGateNotes || null
+      report_gate_notes: s.reportGateNotes || null,
+      master_admin_pin: s.masterAdminPin || null
     }),
     fromDb: (r: any): SchoolSettings => ({
       schoolName: r.school_name || 'مدرسة السعيد القرآنية',
@@ -752,13 +753,14 @@ export const mappers = {
       reportFinanceTitle: r.report_finance_title || undefined,
       reportDirectorTitle: r.report_director_title || undefined,
       reportStampText: r.report_stamp_text || undefined,
-      reportGateNotes: r.report_gate_notes || undefined
+      reportGateNotes: r.report_gate_notes || undefined,
+      masterAdminPin: r.master_admin_pin || undefined
     })
   }
 };
 
 /**
- * Fetch all records from a Supabase table with mapping
+- Fetch all records from a Supabase table with mapping
  */
 export async function fetchTable<T>(
   tableName: string,
@@ -784,7 +786,7 @@ export async function fetchTable<T>(
 }
 
 /**
- * Upsert single record to Supabase (دعم العمل أوفلاين وسلس)
+- Upsert single record to Supabase (دعم العمل أوفلاين وسلس)
  */
 export async function upsertRecord(tableName: string, record: any): Promise<boolean> {
   try {
@@ -809,7 +811,7 @@ export async function upsertRecord(tableName: string, record: any): Promise<bool
 }
 
 /**
- * Insert or Upsert batch records to Supabase
+- Insert or Upsert batch records to Supabase
  */
 export async function insertBatch(tableName: string, records: any[]): Promise<boolean> {
   if (!records || records.length === 0) return true;
@@ -834,7 +836,7 @@ export async function insertBatch(tableName: string, records: any[]): Promise<bo
 }
 
 /**
- * Delete record from Supabase
+- Delete record from Supabase
  */
 export async function deleteRecord(tableName: string, id: string): Promise<boolean> {
   try {
