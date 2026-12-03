@@ -528,7 +528,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({ onSelectStudent, onP
     setStage(getStageForGrade(newGrade));
   };
 
-  // التبديل المتبادل: اختيار يتيم يُخفي خيار الإعفاء العام، والعكس صحيح
+  // التبديل المتبادل: اختيار يتيم يُخفي خيار الإعفاء العام، ويتيح 3 خيارات (معفى / خصم / يدفع كاملاً)
   const handleToggleOrphan = (checked: boolean) => {
     setIsOrphan(checked);
     if (checked) {
@@ -558,6 +558,23 @@ export const StudentsView: React.FC<StudentsViewProps> = ({ onSelectStudent, onP
       setFeeMode('normal');
       setFeeDiscountAmount(0);
       setFeeReason('');
+    }
+  };
+
+  const handleFeeModeSelectChange = (newMode: FeeMode) => {
+    setFeeMode(newMode);
+    if (newMode === 'normal') {
+      setFeeDiscountAmount(0);
+      setFeeReason('');
+    } else if (newMode === 'exempt') {
+      setFeeDiscountAmount(0);
+      if (!feeReason) {
+        setFeeReason(isOrphan ? 'إعفاء أيتام' : 'غير مقتدر مادياً');
+      }
+    } else if (newMode === 'discount') {
+      if (!feeReason || feeReason === 'إعفاء أيتام') {
+        setFeeReason(isOrphan ? 'خصم أيتام' : 'خصم لظروف خاصة');
+      }
     }
   };
 
@@ -612,12 +629,18 @@ export const StudentsView: React.FC<StudentsViewProps> = ({ onSelectStudent, onP
     setGuardianPhone(student.guardianPhone);
 
     const orphanFlag = Boolean(student.isOrphan);
-    const currentFeeMode = student.feeMode || 'normal';
+    const currentFeeMode: FeeMode = student.feeMode || 'normal';
     const isSpecialException = !orphanFlag && (currentFeeMode === 'exempt' || currentFeeMode === 'discount');
 
     setIsOrphan(orphanFlag);
     setHasSpecialFeeException(isSpecialException);
-    setFeeMode(orphanFlag || isSpecialException ? (currentFeeMode === 'normal' ? 'exempt' : currentFeeMode) : 'normal');
+    if (orphanFlag) {
+      setFeeMode(currentFeeMode);
+    } else if (isSpecialException) {
+      setFeeMode(currentFeeMode);
+    } else {
+      setFeeMode('normal');
+    }
     setFeeDiscountAmount(student.feeDiscountAmount || 0);
     setFeeReason(student.feeReason || '');
 
@@ -662,7 +685,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({ onSelectStudent, onP
       return;
     }
 
-    if (hasSpecialFeeException && !feeReason.trim()) {
+    if (hasSpecialFeeException && feeMode !== 'normal' && !feeReason.trim()) {
       setFormError('يرجى كتابة سبب الإعفاء أو الخصم (مثل: غير مقتدر مادياً / بحث اجتماعي)');
       return;
     }
@@ -677,7 +700,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({ onSelectStudent, onP
     try {
       const finalFeeMode: FeeMode = hasAnyFeeSpecial ? feeMode : 'normal';
       const finalDiscountAmount = finalFeeMode === 'discount' ? feeDiscountAmount : 0;
-      const finalReason = hasAnyFeeSpecial
+      const finalReason = finalFeeMode !== 'normal'
         ? (feeReason.trim() || (isOrphan ? 'إعفاء أيتام' : 'غير مقتدر مادياً'))
         : '';
 
@@ -1150,7 +1173,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({ onSelectStudent, onP
                         onChange={(e) => handleToggleOrphan(e.target.checked)}
                         className="w-4 h-4 text-[#4A2F18] rounded cursor-pointer"
                       />
-                      <span>الطالب يتيم (إعفاء أو خصم أيتام)</span>
+                      <span>الطالب يتيم (تحديد حالة الاشتراك: معفى / خصم / يدفع كاملاً)</span>
                     </label>
                   )}
 
@@ -1180,12 +1203,15 @@ export const StudentsView: React.FC<StudentsViewProps> = ({ onSelectStudent, onP
                     <div>
                       <label className="block text-[11px] font-bold text-[#4A2F18] mb-1">حالة السداد</label>
                       <select
-                        value={feeMode === 'normal' ? 'exempt' : feeMode}
-                        onChange={(e) => setFeeMode(e.target.value as FeeMode)}
+                        value={isOrphan ? feeMode : (feeMode === 'normal' ? 'exempt' : feeMode)}
+                        onChange={(e) => handleFeeModeSelectChange(e.target.value as FeeMode)}
                         className="w-full px-2 py-1.5 text-xs rounded-lg border border-amber-300 bg-white font-bold text-[#4A2F18]"
                       >
                         <option value="exempt">معفى بالكامل (100%)</option>
                         <option value="discount">خصم بمبلغ محدد</option>
+                        {isOrphan && (
+                          <option value="normal">يدفع الاشتراك كاملاً عادي</option>
+                        )}
                       </select>
                     </div>
 
@@ -1203,18 +1229,26 @@ export const StudentsView: React.FC<StudentsViewProps> = ({ onSelectStudent, onP
                       </div>
                     )}
 
-                    <div className={feeMode === 'discount' ? 'sm:col-span-1' : 'sm:col-span-2'}>
-                      <label className="block text-[11px] font-bold text-[#4A2F18] mb-1">
-                        سبب الاستثناء / الإعفاء {hasSpecialFeeException && <span className="text-red-600">*</span>}
-                      </label>
-                      <input
-                        type="text"
-                        placeholder={isOrphan ? 'مثال: إعفاء أيتام' : 'مثال: غير مقتدر مادياً / بحث اجتماعي'}
-                        value={feeReason}
-                        onChange={(e) => setFeeReason(e.target.value)}
-                        className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-amber-300 bg-white"
-                      />
-                    </div>
+                    {feeMode !== 'normal' ? (
+                      <div className={feeMode === 'discount' ? 'sm:col-span-1' : 'sm:col-span-2'}>
+                        <label className="block text-[11px] font-bold text-[#4A2F18] mb-1">
+                          سبب الاستثناء / الإعفاء {hasSpecialFeeException && <span className="text-red-600">*</span>}
+                        </label>
+                        <input
+                          type="text"
+                          placeholder={isOrphan ? 'مثال: إعفاء أيتام' : 'مثال: غير مقتدر مادياً / بحث اجتماعي'}
+                          value={feeReason}
+                          onChange={(e) => setFeeReason(e.target.value)}
+                          className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-amber-300 bg-white"
+                        />
+                      </div>
+                    ) : (
+                      <div className="sm:col-span-2 flex items-end">
+                        <div className="w-full px-2.5 py-1.5 text-[11px] font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg">
+                          مسجل كيتيم في السجلات ويسدد الاشتراك الشهري كاملاً.
+                        </div>
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
