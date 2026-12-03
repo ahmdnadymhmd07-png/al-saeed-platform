@@ -304,12 +304,16 @@ export interface SchoolSettings {
   phone: string;
   email: string;
   address: string;
+  reportStampText?: string;
+  reportGateNotes?: string;
+  masterAdminPin?: string;
   feePlans: FeePlan[];
   siblingDiscountAmount: number;
   absenceThresholds: {
     level1: number; // 6
     level2: number; // 8
     level3: number; // 10
+    
   };
   absenceFineAmount: number; // 50
   suspensionMonths: number;  // 2
