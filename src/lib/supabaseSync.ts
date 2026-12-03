@@ -1,4 +1,4 @@
-import { supabase } from './supabase';
+import { supabase, ensureSupabaseSession } from './supabase';
 import {
   Branch,
   User,
@@ -30,6 +30,12 @@ function sDate(d: any): string {
   if (!d) return new Date().toISOString().slice(0, 10);
   return String(d).slice(0, 10);
 }
+
+// الأعمدة الآمنة للقراءة (بدون الأعمدة المحجوبة أمنياً مثل password و master_admin_pin)
+const SAFE_SELECT_COLUMNS: Record<string, string> = {
+  users: 'id, username, full_name, role, role_custom_title, branch_ids, allowed_modules, phone, active, created_at, updated_at',
+  settings: 'id, school_name, association_name, logo_url, phone, email, address, fee_plans, sibling_discount_amount, absence_thresholds, absence_fine_amount, suspension_months, due_day, grace_days, send_excused_absent_whats_app, terms_text, report_header_title, report_subtitle, report_show_logo, report_footer_notes, report_supervisor_title, report_finance_title, report_director_title, report_stamp_text, report_gate_notes, updated_at'
+};
 
 // =========================================================================
 // 📦 إدارة طابور التخزين المحلي والمزامنة عند انقطاع الإنترنت (Offline Queue)
@@ -71,19 +77,19 @@ function addToOfflineQueue(tableName: string, action: 'upsert' | 'delete', recor
     timestamp: Date.now()
   };
   
-  // دمج وتحديث التعديلات لنفس السجل لمنع التكرار
   const filtered = queue.filter(q => !(q.tableName === tableName && q.record.id === record.id));
   filtered.push(newItem);
   saveOfflineQueue(filtered);
   console.log(`[Offline Queue] تم حفظ العملية محلياً لجدول "${tableName}" لعدم توفر إنترنت.`);
 }
 
-// 🔄 دالة تفريغ المزامنة وتطبيق الطابور على Supabase فور توفر الشبكة
 export async function processOfflineQueue(): Promise<{ processed: number; failed: number }> {
   if (typeof navigator !== 'undefined' && !navigator.onLine) return { processed: 0, failed: 0 };
   
   const queue = getOfflineQueue();
   if (queue.length === 0) return { processed: 0, failed: 0 };
+
+  await ensureSupabaseSession();
 
   console.log(`[Offline Sync] بدء مزامنة ${queue.length} عنصر مع Supabase...`);
   let processed = 0;
@@ -111,12 +117,72 @@ export async function processOfflineQueue(): Promise<{ processed: number; failed
   return { processed, failed };
 }
 
-// الاستماع لعودة الاتصال لرفع البيانات المتبقية تلقائياً
 if (typeof window !== 'undefined') {
   window.addEventListener('online', () => {
     console.log('[Network] عادت الشبكة! بدء المزامنة التلقائية...');
     processOfflineQueue();
   });
+}
+
+// =========================================================================
+// 🔐 دوال المصادقة والأمان عبر السيرفر (Supabase RPC)
+// =========================================================================
+
+export async function verifyStaffLoginRpc(identifier: string, password: string): Promise<User | null> {
+  try {
+    await ensureSupabaseSession();
+    const { data, error } = await supabase.rpc('verify_staff_login', {
+      p_identifier: identifier,
+      p_password: password
+    });
+    if (error || !data || !Array.isArray(data) || data.length === 0) {
+      return null;
+    }
+    return mappers.user.fromDb(data[0]);
+  } catch {
+    return null;
+  }
+}
+
+export async function isMasterPinConfiguredRpc(): Promise<boolean> {
+  try {
+    await ensureSupabaseSession();
+    const { data, error } = await supabase.rpc('is_master_pin_configured');
+    if (error) return false;
+    return Boolean(data);
+  } catch {
+    return false;
+  }
+}
+
+export async function verifyMasterPinRpc(pin: string): Promise<boolean> {
+  try {
+    await ensureSupabaseSession();
+    const { data, error } = await supabase.rpc('verify_master_pin', { p_pin: pin });
+    if (error) return false;
+    return Boolean(data);
+  } catch {
+    return false;
+  }
+}
+
+export async function resetStaffPasswordWithPinRpc(
+  userId: string,
+  pin: string,
+  newPassword: string
+): Promise<boolean> {
+  try {
+    await ensureSupabaseSession();
+    const { data, error } = await supabase.rpc('reset_staff_password_with_pin', {
+      p_user_id: userId,
+      p_pin: pin,
+      p_new_password: newPassword
+    });
+    if (error) return false;
+    return Boolean(data);
+  } catch {
+    return false;
+  }
 }
 
 // =========================================================================
@@ -152,18 +218,24 @@ export const mappers = {
   },
 
   user: {
-    toDb: (u: User) => ({
-      id: u.id,
-      username: u.username,
-      full_name: u.fullName,
-      role: u.role,
-      role_custom_title: u.roleCustomTitle || null,
-      branch_ids: u.branchIds,
-      allowed_modules: u.allowedModules || null,
-      phone: u.phone || null,
-      password: u.password || null,
-      active: u.active
-    }),
+    toDb: (u: User) => {
+      const payload: Record<string, any> = {
+        id: u.id,
+        username: u.username,
+        full_name: u.fullName,
+        role: u.role,
+        role_custom_title: u.roleCustomTitle || null,
+        branch_ids: u.branchIds,
+        allowed_modules: u.allowedModules || null,
+        phone: u.phone || null,
+        active: u.active
+      };
+      // نُرسل كلمة المرور فقط إذا تم تحديدها أو تغييرها صراحةً حتى لا نمسح الكلمة المحفوظة في القاعدة
+      if (u.password && u.password.trim() !== '') {
+        payload.password = u.password.trim();
+      }
+      return payload;
+    },
     fromDb: (r: any): User => ({
       id: r.id,
       username: r.username,
@@ -701,34 +773,40 @@ export const mappers = {
   },
 
   settings: {
-    toDb: (s: SchoolSettings) => ({
-      id: 'main_settings',
-      school_name: s.schoolName,
-      association_name: s.associationName,
-      logo_url: s.logoUrl,
-      phone: s.phone,
-      email: s.email,
-      address: s.address,
-      fee_plans: s.feePlans,
-      sibling_discount_amount: s.siblingDiscountAmount,
-      absence_thresholds: s.absenceThresholds,
-      absence_fine_amount: s.absenceFineAmount,
-      suspension_months: s.suspensionMonths,
-      due_day: s.dueDay,
-      grace_days: s.graceDays,
-      send_excused_absent_whats_app: s.sendExcusedAbsentWhatsApp,
-      terms_text: s.termsText,
-      report_header_title: s.reportHeaderTitle || null,
-      report_subtitle: s.reportSubtitle || null,
-      report_show_logo: s.reportShowLogo ?? true,
-      report_footer_notes: s.reportFooterNotes || null,
-      report_supervisor_title: s.reportSupervisorTitle || null,
-      report_finance_title: s.reportFinanceTitle || null,
-      report_director_title: s.reportDirectorTitle || null,
-      report_stamp_text: s.reportStampText || null,
-      report_gate_notes: s.reportGateNotes || null,
-      master_admin_pin: s.masterAdminPin || null
-    }),
+    toDb: (s: SchoolSettings) => {
+      const payload: Record<string, any> = {
+        id: 'main_settings',
+        school_name: s.schoolName,
+        association_name: s.associationName,
+        logo_url: s.logoUrl,
+        phone: s.phone,
+        email: s.email,
+        address: s.address,
+        fee_plans: s.feePlans,
+        sibling_discount_amount: s.siblingDiscountAmount,
+        absence_thresholds: s.absenceThresholds,
+        absence_fine_amount: s.absenceFineAmount,
+        suspension_months: s.suspensionMonths,
+        due_day: s.dueDay,
+        grace_days: s.graceDays,
+        send_excused_absent_whats_app: s.sendExcusedAbsentWhatsApp,
+        terms_text: s.termsText,
+        report_header_title: s.reportHeaderTitle || null,
+        report_subtitle: s.reportSubtitle || null,
+        report_show_logo: s.reportShowLogo ?? true,
+        report_footer_notes: s.reportFooterNotes || null,
+        report_supervisor_title: s.reportSupervisorTitle || null,
+        report_finance_title: s.reportFinanceTitle || null,
+        report_director_title: s.reportDirectorTitle || null,
+        report_stamp_text: s.reportStampText || null,
+        report_gate_notes: s.reportGateNotes || null
+      };
+      // نرسل رمز الإدارة السري فقط عند تعديله من صفحة الإعدادات
+      if (s.masterAdminPin !== undefined) {
+        payload.master_admin_pin = s.masterAdminPin.trim() || null;
+      }
+      return payload;
+    },
     fromDb: (r: any): SchoolSettings => ({
       schoolName: r.school_name || 'مدرسة السعيد القرآنية',
       associationName: r.association_name || 'الجمعية الشرعية لتعاون العاملين بالكتاب والسنة المحمدية',
@@ -753,14 +831,13 @@ export const mappers = {
       reportFinanceTitle: r.report_finance_title || undefined,
       reportDirectorTitle: r.report_director_title || undefined,
       reportStampText: r.report_stamp_text || undefined,
-      reportGateNotes: r.report_gate_notes || undefined,
-      masterAdminPin: r.master_admin_pin || undefined
+      reportGateNotes: r.report_gate_notes || undefined
     })
   }
 };
 
 /**
-- Fetch all records from a Supabase table with mapping
+ * Fetch all records from a Supabase table with mapping
  */
 export async function fetchTable<T>(
   tableName: string,
@@ -770,7 +847,9 @@ export async function fetchTable<T>(
   try {
     if (typeof navigator !== 'undefined' && !navigator.onLine) return fallback;
 
-    const { data, error } = await supabase.from(tableName).select('*');
+    await ensureSupabaseSession();
+    const selectCols = SAFE_SELECT_COLUMNS[tableName] || '*';
+    const { data, error } = await supabase.from(tableName).select(selectCols);
     if (error) {
       console.warn(`[Supabase] Error fetching "${tableName}": ${error.message}`);
       return fallback;
@@ -786,7 +865,7 @@ export async function fetchTable<T>(
 }
 
 /**
-- Upsert single record to Supabase (دعم العمل أوفلاين وسلس)
+ * Upsert single record to Supabase (دعم العمل أوفلاين وسلس)
  */
 export async function upsertRecord(tableName: string, record: any): Promise<boolean> {
   try {
@@ -795,6 +874,7 @@ export async function upsertRecord(tableName: string, record: any): Promise<bool
       return true;
     }
 
+    await ensureSupabaseSession();
     const { error } = await supabase.from(tableName).upsert(record);
     if (error) {
       console.warn(`[Supabase Error] تعذر الحفظ المباشر في "${tableName}"، تحويل للطابور:`, error.message);
@@ -811,7 +891,7 @@ export async function upsertRecord(tableName: string, record: any): Promise<bool
 }
 
 /**
-- Insert or Upsert batch records to Supabase
+ * Insert or Upsert batch records to Supabase
  */
 export async function insertBatch(tableName: string, records: any[]): Promise<boolean> {
   if (!records || records.length === 0) return true;
@@ -821,6 +901,7 @@ export async function insertBatch(tableName: string, records: any[]): Promise<bo
       return true;
     }
 
+    await ensureSupabaseSession();
     const { error } = await supabase.from(tableName).upsert(records);
     if (error) {
       console.warn(`[Supabase Batch Error] تحويل الدفعة للطابور المحلي:`, error.message);
@@ -836,7 +917,7 @@ export async function insertBatch(tableName: string, records: any[]): Promise<bo
 }
 
 /**
-- Delete record from Supabase
+ * Delete record from Supabase
  */
 export async function deleteRecord(tableName: string, id: string): Promise<boolean> {
   try {
@@ -845,6 +926,7 @@ export async function deleteRecord(tableName: string, id: string): Promise<boole
       return true;
     }
 
+    await ensureSupabaseSession();
     const { error } = await supabase.from(tableName).delete().eq('id', id);
     if (error) {
       console.warn(`[Supabase Delete Error] تحويل عملية الحذف للطابور:`, error.message);
@@ -859,12 +941,10 @@ export async function deleteRecord(tableName: string, id: string): Promise<boole
   }
 }
 
-// معرفة عدد العمليات المعلقة في طابور الأوفلاين
 export function getPendingSyncCount(): number {
   return getOfflineQueue().length;
 }
 
-// التحقق هل الجدول لديه تعديلات معلقة لم تُرفع بعد
 export function hasPendingChangesForTable(tableName: string): boolean {
   return getOfflineQueue().some(item => item.tableName === tableName);
 }
