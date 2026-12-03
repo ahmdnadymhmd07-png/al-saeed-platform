@@ -356,15 +356,18 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                 <div className="pt-2 space-y-2">
                   <h4 className="font-bold text-xs text-[#4A2F18]">سجل إيصالات السداد ({studentPaymentsHistory.length})</h4>
                   <div className="divide-y divide-[#E8DCCF] border border-[#E8DCCF] rounded-xl overflow-hidden bg-[#FBF8F5]">
-                    {studentPaymentsHistory.map(p => (
-                      <div key={p.id} className="p-2.5 flex items-center justify-between text-[11px]">
-                        <div>
-                          <span className="font-bold text-emerald-800 tabular-nums">+{p.amount} ج.م</span>
-                          {p.note && <span className="text-[#8C6D53] mr-2">({p.note})</span>}
+                    {studentPaymentsHistory.map(p => {
+                      const paymentNote = (p as any).notes || (p as any).note;
+                      return (
+                        <div key={p.id} className="p-2.5 flex items-center justify-between text-[11px]">
+                          <div>
+                            <span className="font-bold text-emerald-800 tabular-nums">+{p.amount} ج.م</span>
+                            {paymentNote && <span className="text-[#8C6D53] mr-2">({paymentNote})</span>}
+                          </div>
+                          <span className="text-[#8C6D53] tabular-nums">{p.date}</span>
                         </div>
-                        <span className="text-[#8C6D53] tabular-nums">{p.date}</span>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 </div>
               )}
