@@ -356,7 +356,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setAuditLogs(prev => [entry, ...prev]);
   };
 
-  // 🎓 دالة ترقية صفوف الطلاب إلى العام الدراسي التالي
+  // دالة ترقية صفوف الطلاب إلى العام الدراسي التالي
   const promoteStudentsToNextGrade = async (academicYearLabel?: string): Promise<number> => {
     const yearLabel = academicYearLabel || getCurrentAcademicYearKey();
     const now = new Date().toISOString();
@@ -364,7 +364,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const modifiedStudents: Student[] = [];
 
     const updatedList = students.map(student => {
-      // لا نرقي الطلاب المغادرين أو المفصولين نهائياً
       if (student.status === 'left') return student;
 
       const nextInfo = getNextGradeInfo(student.grade, student.stage);
@@ -400,7 +399,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return promotedCount;
   };
 
-  // 🗓️ فحص تلقائي لبدء العام الدراسي الجديد في 1 سبتمبر من كل عام
+  // فحص تلقائي لبدء العام الدراسي الجديد في 1 سبتمبر من كل عام
   const checkAndRunSeptemberPromotion = async (currentStudentsList: Student[]) => {
     if (promotionCheckedRef.current) return;
     promotionCheckedRef.current = true;
@@ -415,7 +414,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       // ignore
     }
 
-    // تهيئة أول مرة: اعتبار العام الدراسي الحالي (2026-2027) مفعّلاً بالفعل حتى تبدأ الترقية التلقائية القادمة في 1 سبتمبر 2027
     if (!lastPromotedYear) {
       try {
         localStorage.setItem(PROMOTION_YEAR_KEY, currentAcademicYear);
@@ -425,7 +423,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return;
     }
 
-    // إذا دخلنا عاماً دراسياً جديداً (من 1 سبتمبر فصاعداً) ولم تتم ترقية الطلاب له بعد
     if (lastPromotedYear !== currentAcademicYear && currentStudentsList.length > 0) {
       const isoNow = now.toISOString();
       let promotedCount = 0;
@@ -668,7 +665,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (dbAuditLogs.length > 0) setAuditLogs(dbAuditLogs);
       if (dbSettings.length > 0 && dbSettings[0]) setSettings(dbSettings[0]);
 
-      // تشغيل فحص الترقية التلقائية في شهر 9 بعد تحميل أحدث قائمة طلاب
       await checkAndRunSeptemberPromotion(normalizedDbStudents);
 
       setIsSyncing(false);
@@ -1226,7 +1222,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return newPayment;
   };
 
-const generateMonthlyDues = (month: string) => {
+  const generateMonthlyDues = (month: string) => {
     const now = new Date().toISOString();
     const createdDues: Due[] = [];
 
@@ -1251,7 +1247,6 @@ const generateMonthlyDues = (month: string) => {
       } else if (s.feeMode === 'discount') {
         exemptionOrDiscount = Math.min(grossAmount, s.feeDiscountAmount || 0);
       } else if (s.isOrphan) {
-        // أمان إضافي: لو مسجل يتيم بحالة normal يُعفى تلقائياً
         exemptionOrDiscount = grossAmount;
       }
 
@@ -1272,55 +1267,6 @@ const generateMonthlyDues = (month: string) => {
         kind: 'subscription',
         grossAmount,
         orphanDiscount: exemptionOrDiscount,
-        siblingDiscount,
-        amount: netAmount,
-        paidAmount: 0,
-        status: netAmount === 0 ? 'paid' : 'unpaid',
-        dueDate: `${month}-${String(settings.dueDay).padStart(2, '0')}`,
-        createdAt: now
-      };
-
-      createdDues.push(dueItem);
-    });
-
-    if (createdDues.length > 0) {
-      setDues(prev => [...prev, ...createdDues]);
-      createdDues.forEach(d => {
-        upsertRecord('dues', mappers.due.toDb(d));
-      });
-      addAuditLog('توليد استحقاقات شهرية', `توليد استحقاقات شهر ${month} لعدد ${createdDues.length} طالب`);
-    }
-  };
-
-    students.filter(s => s.status === 'active').forEach(s => {
-      const exists = dues.some(d => d.studentId === s.id && d.month === month && d.kind === 'subscription');
-      if (exists) return;
-
-      const stagePlan = settings.feePlans.find(p => p.stage === s.stage) || settings.feePlans[0];
-      const grossAmount = stagePlan.monthlyAmount;
-
-      let orphanDiscount = 0;
-      if (s.isOrphan) {
-        if (s.feeMode === 'exempt') orphanDiscount = grossAmount;
-        else if (s.feeMode === 'discount') orphanDiscount = Math.min(grossAmount, s.feeDiscountAmount || 0);
-      }
-
-      let siblingDiscount = 0;
-      if (s.familyId && (familyCounts[s.familyId] || 0) >= 2) {
-        const count = familyCounts[s.familyId];
-        siblingDiscount = Math.round((settings.siblingDiscountAmount / count) * 100) / 100;
-      }
-
-      const netAmount = Math.max(0, grossAmount - orphanDiscount - siblingDiscount);
-
-      const dueItem: Due = {
-        id: 'due_' + s.id + '_' + month,
-        branchId: s.branchId,
-        studentId: s.id,
-        month,
-        kind: 'subscription',
-        grossAmount,
-        orphanDiscount,
         siblingDiscount,
         amount: netAmount,
         paidAmount: 0,
