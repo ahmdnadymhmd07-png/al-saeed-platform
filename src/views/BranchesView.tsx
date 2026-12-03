@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
 import { Branch, Teacher, Group } from '../types';
 import { 
@@ -13,19 +13,14 @@ import {
   Power, 
   Trash2,
   CheckCircle2, 
-  AlertCircle,
   BarChart3,
   Clock,
   Calendar,
-  Sparkles,
   Search,
   Filter,
   GraduationCap,
   MessageCircle,
-  UserPlus,
-  Layers,
-  ChevronDown,
-  X
+  UserPlus
 } from 'lucide-react';
 
 interface BranchesViewProps {
@@ -38,7 +33,6 @@ export const BranchesView: React.FC<BranchesViewProps> = ({ onNavigateToStats })
     addBranch, 
     updateBranch, 
     toggleBranchStatus, 
-    deleteBranch,
     students, 
     teachers, 
     addTeacher,
@@ -48,7 +42,6 @@ export const BranchesView: React.FC<BranchesViewProps> = ({ onNavigateToStats })
     addGroup,
     updateGroup,
     deleteGroup,
-    departments,
     dues, 
     setSelectedBranchId, 
     selectedBranchId,
@@ -63,6 +56,11 @@ export const BranchesView: React.FC<BranchesViewProps> = ({ onNavigateToStats })
   const [filterBranchId, setFilterBranchId] = useState<string>('all');
   const [filterDeptId, setFilterDeptId] = useState<string>('all');
   const [filterStatus, setFilterStatus] = useState<'all' | 'active' | 'inactive'>('all');
+
+  // مزامنة فلتر الفرع المحلي مع الفرع النشط العام عند تغييره من الشريط العلوي
+  useEffect(() => {
+    setFilterBranchId(selectedBranchId);
+  }, [selectedBranchId]);
 
   // Notice Banner State
   const [actionNotice, setActionNotice] = useState<string | null>(null);
@@ -321,6 +319,23 @@ export const BranchesView: React.FC<BranchesViewProps> = ({ onNavigateToStats })
   const overallOccupancy = totalCapacity > 0 ? Math.round((totalStudents / totalCapacity) * 100) : 0;
   const activeBranchesCount = branches.filter(b => b.active).length;
 
+  // مصفوفات منسوبة للفرع النشط حالياً لضمان تطابق الإحصائيات مع الفرع المحدد
+  const activeBranchName = selectedBranchId === 'all'
+    ? 'كل الفروع'
+    : (branches.find(b => b.id === selectedBranchId)?.name || 'الفرع المحدد');
+
+  const activeBranchTeachers = useMemo(() => {
+    return selectedBranchId === 'all' ? teachers : teachers.filter(t => t.branchId === selectedBranchId);
+  }, [teachers, selectedBranchId]);
+
+  const activeBranchGroups = useMemo(() => {
+    return selectedBranchId === 'all' ? groups : groups.filter(g => g.branchId === selectedBranchId);
+  }, [groups, selectedBranchId]);
+
+  const activeBranchStudents = useMemo(() => {
+    return selectedBranchId === 'all' ? students : students.filter(s => s.branchId === selectedBranchId);
+  }, [students, selectedBranchId]);
+
   // Filtered Teachers
   const filteredTeachers = useMemo(() => {
     return teachers.filter(t => {
@@ -448,7 +463,7 @@ export const BranchesView: React.FC<BranchesViewProps> = ({ onNavigateToStats })
               }`}
             >
               <Users className="w-4 h-4" />
-              <span>المعلمون والمحفظون ({teachers.length})</span>
+              <span>المعلمون والمحفظون ({activeBranchTeachers.length})</span>
             </button>
 
             <button
@@ -460,7 +475,7 @@ export const BranchesView: React.FC<BranchesViewProps> = ({ onNavigateToStats })
               }`}
             >
               <BookOpen className="w-4 h-4" />
-              <span>الحلقات والمجموعات ({groups.length})</span>
+              <span>الحلقات والمجموعات ({activeBranchGroups.length})</span>
             </button>
           </div>
 
@@ -679,9 +694,9 @@ export const BranchesView: React.FC<BranchesViewProps> = ({ onNavigateToStats })
         <div className="space-y-5">
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-xs">
             <div className="bg-white p-4 rounded-2xl border border-[#E8DCCF] shadow-2xs">
-              <span className="text-[#8C6D53] font-bold block text-[11px]">إجمالي المعلمين والمحفظين</span>
+              <span className="text-[#8C6D53] font-bold block text-[11px]">إجمالي المعلمين ({activeBranchName})</span>
               <div className="mt-1 flex items-baseline gap-1.5">
-                <span className="text-2xl font-black text-[#4A2F18] tabular-nums">{teachers.length}</span>
+                <span className="text-2xl font-black text-[#4A2F18] tabular-nums">{activeBranchTeachers.length}</span>
                 <span className="text-[10px] text-[#8C6D53]">معلم مسجل</span>
               </div>
             </div>
@@ -690,7 +705,7 @@ export const BranchesView: React.FC<BranchesViewProps> = ({ onNavigateToStats })
               <span className="text-[#8C6D53] font-bold block text-[11px]">المعلمون النشطون</span>
               <div className="mt-1 flex items-baseline gap-1.5">
                 <span className="text-2xl font-black text-emerald-800 tabular-nums">
-                  {teachers.filter(t => t.active).length}
+                  {activeBranchTeachers.filter(t => t.active).length}
                 </span>
                 <span className="text-[10px] text-[#8C6D53]">على رأس العمل</span>
               </div>
@@ -700,7 +715,7 @@ export const BranchesView: React.FC<BranchesViewProps> = ({ onNavigateToStats })
               <span className="text-[#8C6D53] font-bold block text-[11px]">مشايخ قسم التحفيظ</span>
               <div className="mt-1 flex items-baseline gap-1.5">
                 <span className="text-2xl font-black text-[#4A2F18] tabular-nums">
-                  {teachers.filter(t => t.departmentIds?.includes('tahfeez')).length}
+                  {activeBranchTeachers.filter(t => t.departmentIds?.includes('tahfeez')).length}
                 </span>
                 <span className="text-[10px] text-[#8C6D53]">حلقات القرآن</span>
               </div>
@@ -710,7 +725,7 @@ export const BranchesView: React.FC<BranchesViewProps> = ({ onNavigateToStats })
               <span className="text-[#8C6D53] font-bold block text-[11px]">مشايخ لقاء الجمعة</span>
               <div className="mt-1 flex items-baseline gap-1.5">
                 <span className="text-2xl font-black text-[#B9895B] tabular-nums">
-                  {teachers.filter(t => t.departmentIds?.includes('tarbawi')).length}
+                  {activeBranchTeachers.filter(t => t.departmentIds?.includes('tarbawi')).length}
                 </span>
                 <span className="text-[10px] text-[#8C6D53]">اللقاء التربوي</span>
               </div>
@@ -735,7 +750,10 @@ export const BranchesView: React.FC<BranchesViewProps> = ({ onNavigateToStats })
                 <span className="text-[#4A2F18] font-bold text-[11px]">الفرع:</span>
                 <select
                   value={filterBranchId}
-                  onChange={(e) => setFilterBranchId(e.target.value)}
+                  onChange={(e) => {
+                    setFilterBranchId(e.target.value);
+                    setSelectedBranchId(e.target.value);
+                  }}
                   className="bg-transparent text-xs font-semibold focus:outline-none cursor-pointer"
                 >
                   <option value="all">كل الفروع</option>
@@ -949,9 +967,9 @@ export const BranchesView: React.FC<BranchesViewProps> = ({ onNavigateToStats })
         <div className="space-y-5">
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-xs">
             <div className="bg-white p-4 rounded-2xl border border-[#E8DCCF] shadow-2xs">
-              <span className="text-[#8C6D53] font-bold block text-[11px]">إجمالي الحلقات والمجموعات</span>
+              <span className="text-[#8C6D53] font-bold block text-[11px]">إجمالي الحلقات ({activeBranchName})</span>
               <div className="mt-1 flex items-baseline gap-1.5">
-                <span className="text-2xl font-black text-[#4A2F18] tabular-nums">{groups.length}</span>
+                <span className="text-2xl font-black text-[#4A2F18] tabular-nums">{activeBranchGroups.length}</span>
                 <span className="text-[10px] text-[#8C6D53]">حلقة ومجموعة</span>
               </div>
             </div>
@@ -960,7 +978,7 @@ export const BranchesView: React.FC<BranchesViewProps> = ({ onNavigateToStats })
               <span className="text-[#8C6D53] font-bold block text-[11px]">حلقات قسم التحفيظ</span>
               <div className="mt-1 flex items-baseline gap-1.5">
                 <span className="text-2xl font-black text-emerald-800 tabular-nums">
-                  {groups.filter(g => g.departmentId === 'tahfeez').length}
+                  {activeBranchGroups.filter(g => g.departmentId === 'tahfeez').length}
                 </span>
                 <span className="text-[10px] text-[#8C6D53]">حفظ القرآن الكريم</span>
               </div>
@@ -970,7 +988,7 @@ export const BranchesView: React.FC<BranchesViewProps> = ({ onNavigateToStats })
               <span className="text-[#8C6D53] font-bold block text-[11px]">مجموعات لقاء الجمعة</span>
               <div className="mt-1 flex items-baseline gap-1.5">
                 <span className="text-2xl font-black text-[#B9895B] tabular-nums">
-                  {groups.filter(g => g.departmentId === 'tarbawi').length}
+                  {activeBranchGroups.filter(g => g.departmentId === 'tarbawi').length}
                 </span>
                 <span className="text-[10px] text-[#8C6D53]">اللقاء التربوي والآداب</span>
               </div>
@@ -980,7 +998,7 @@ export const BranchesView: React.FC<BranchesViewProps> = ({ onNavigateToStats })
               <span className="text-[#8C6D53] font-bold block text-[11px]">متوسط عدد الطلاب للحلقة</span>
               <div className="mt-1 flex items-baseline gap-1.5">
                 <span className="text-2xl font-black text-[#4A2F18] tabular-nums">
-                  {groups.length > 0 ? Math.round(students.length / groups.length) : 0}
+                  {activeBranchGroups.length > 0 ? Math.round(activeBranchStudents.length / activeBranchGroups.length) : 0}
                 </span>
                 <span className="text-[10px] text-[#8C6D53]">طالب / حلقة</span>
               </div>
@@ -1005,7 +1023,10 @@ export const BranchesView: React.FC<BranchesViewProps> = ({ onNavigateToStats })
                 <span className="text-[#4A2F18] font-bold text-[11px]">الفرع:</span>
                 <select
                   value={filterBranchId}
-                  onChange={(e) => setFilterBranchId(e.target.value)}
+                  onChange={(e) => {
+                    setFilterBranchId(e.target.value);
+                    setSelectedBranchId(e.target.value);
+                  }}
                   className="bg-transparent text-xs font-semibold focus:outline-none cursor-pointer"
                 >
                   <option value="all">كل الفروع</option>
