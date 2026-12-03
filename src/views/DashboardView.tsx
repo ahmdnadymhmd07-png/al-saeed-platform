@@ -30,6 +30,23 @@ const toLocalDateStr = (d: Date) => {
   return `${year}-${month}-${day}`;
 };
 
+// دالة مساعدة لتحليل تاريخ YYYY-MM-DD كـ Date محلي دون إزاحة UTC
+const parseLocalDate = (dateStr: string): Date | null => {
+  const parts = dateStr.slice(0, 10).split('-').map(Number);
+  if (parts.length !== 3 || parts.some(Number.isNaN)) return null;
+  const [year, month, day] = parts;
+  const parsed = new Date(year, month - 1, day);
+  if (
+    isNaN(parsed.getTime()) ||
+    parsed.getFullYear() !== year ||
+    parsed.getMonth() !== month - 1 ||
+    parsed.getDate() !== day
+  ) {
+    return null;
+  }
+  return parsed;
+};
+
 export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpenGateReport }) => {
   const { 
     students, 
@@ -48,7 +65,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
   // Dashboard Tab Mode & Time Filter
   const [viewMode, setViewMode] = useState<'analytics' | 'comparison' | 'kpis'>('analytics');
   const [timePeriod, setTimePeriod] = useState<TimePeriod>('this_month');
-  const [hoveredBranchId, setHoveredBranchId] = useState<string | null>(null);
 
   // تواريخ الفترة المخصصة (من - إلى)
   const today = useMemo(() => new Date(), []);
@@ -202,11 +218,16 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
   const totalDue = filteredDues.reduce((sum, d) => sum + d.amount, 0);
   const totalArrears = Math.max(0, totalDue - totalCollected);
   const totalSalesRevenue = filteredSales.reduce((sum, s) => sum + s.total, 0);
+  const totalCashFlow = totalCollected + totalSalesRevenue;
+  const salesSharePercentage = totalCashFlow > 0 ? Math.min(100, Math.round((totalSalesRevenue / totalCashFlow) * 100)) : 0;
   const totalDiscountsGiven = filteredDues.reduce((sum, d) => sum + (d.orphanDiscount + d.siblingDiscount), 0);
   const collectionPercentage = totalDue > 0 ? Math.round((totalCollected / totalDue) * 100) : 100;
 
   // Discipline and Bans
-  const bannedStudents = branchStudents.filter(s => checkStudentBan(s.id).isBanned);
+  const bannedStudents = useMemo(() => {
+    return branchStudents.filter(s => checkStudentBan(s.id).isBanned);
+  }, [branchStudents, checkStudentBan]);
+
   const droppedStudents = branchStudents.filter(s => s.status === 'dropped');
   const activeStudents = branchStudents.filter(s => s.status === 'active');
 
@@ -223,18 +244,22 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
   const branchesStats = useMemo(() => {
     return branches.map(b => {
       const bStudents = students.filter(s => s.branchId === b.id);
+      const bActiveStudents = bStudents.filter(s => s.status === 'active');
       const bTeachers = teachers.filter(t => t.branchId === b.id);
       const bGroups = groups.filter(g => g.branchId === b.id);
       const bDues = dues.filter(d => d.branchId === b.id && isMonthInRange(d.month));
+      const bSales = sales.filter(s => s.branchId === b.id && isDateInRange(s.date));
       const bBanned = bStudents.filter(s => checkStudentBan(s.id).isBanned);
       
       const bCollected = bDues.reduce((sum, d) => sum + d.paidAmount, 0);
+      const bSalesRevenue = bSales.reduce((sum, s) => sum + s.total, 0);
+      const bTotalCash = bCollected + bSalesRevenue;
       const bTotalDue = bDues.reduce((sum, d) => sum + d.amount, 0);
       const bArrears = Math.max(0, bTotalDue - bCollected);
       const bCollectionRate = bTotalDue > 0 ? Math.round((bCollected / bTotalDue) * 100) : 100;
 
       const bCapacity = b.capacity || 100;
-      const bOccupancy = Math.min(100, Math.round((bStudents.length / bCapacity) * 100));
+      const bOccupancy = Math.min(100, Math.round((bActiveStudents.length / bCapacity) * 100));
 
       const bAttRecords = studentAttendance.filter(a => a.branchId === b.id && isDateInRange(a.date));
       const bPresentCount = bAttRecords.filter(a => a.status === 'present').length;
@@ -243,9 +268,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
       return {
         branch: b,
         studentsCount: bStudents.length,
+        activeStudentsCount: bActiveStudents.length,
         teachersCount: bTeachers.length,
         groupsCount: bGroups.length,
         collected: bCollected,
+        salesRevenue: bSalesRevenue,
+        totalCash: bTotalCash,
         totalDue: bTotalDue,
         arrears: bArrears,
         collectionRate: bCollectionRate,
@@ -255,7 +283,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
         attendanceRate: bAttRate
       };
     });
-  }, [branches, students, teachers, groups, dues, studentAttendance, checkStudentBan, dateRange]);
+  }, [branches, students, teachers, groups, dues, sales, studentAttendance, checkStudentBan, dateRange]);
 
   // حساب معدل الحضور الحقيقي لأيام الأسبوع من السجلات المفلترة
   const weeklyTrendData = useMemo(() => {
@@ -272,8 +300,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
     return daysConfig.map(d => {
       const dayRecords = filteredAttendance.filter(a => {
         if (!a.date) return false;
-        const parsed = new Date(a.date);
-        return !isNaN(parsed.getTime()) && parsed.getDay() === d.dayIndex;
+        const parsed = parseLocalDate(a.date);
+        return parsed !== null && parsed.getDay() === d.dayIndex;
       });
       const total = dayRecords.length;
       const present = dayRecords.filter(a => a.status === 'present').length;
@@ -649,7 +677,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
                     </div>
                     <div className="w-full bg-[#F6EEE4] h-2.5 rounded-full overflow-hidden">
                       <div 
-                        style={{ width: totalSalesRevenue > 0 ? '65%' : '0%' }} 
+                        style={{ width: `${salesSharePercentage}%` }} 
                         className="bg-[#B9895B] h-full rounded-full transition-all duration-700" 
                       />
                     </div>
@@ -661,7 +689,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
                 <div className="p-3 bg-emerald-50/80 border border-emerald-200 rounded-xl">
                   <span className="text-[11px] text-emerald-900 block font-bold">إجمالي التدفق النقدي للفترة</span>
                   <span className="text-base font-black text-emerald-950 tabular-nums mt-0.5 block">
-                    {(totalCollected + totalSalesRevenue).toLocaleString()} ج.م
+                    {totalCashFlow.toLocaleString()} ج.م
                   </span>
                   <span className="text-[10px] text-emerald-700/90 block mt-0.5 font-medium">
                     (الاشتراكات المحصلة + مبيعات الكتب)
@@ -694,7 +722,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
                     <Building2 className="w-4 h-4 text-[#8C6D53]" />
                     <span>توزيع الطلاب ونسب إشغال السعة عبر الفروع</span>
                   </h3>
-                  <p className="text-[11px] text-[#8C6D53]">مقارنة عدد المقيدين مقابل الطاقة الاستيعابية لكل فرع</p>
+                  <p className="text-[11px] text-[#8C6D53]">مقارنة عدد المنتظمين مقابل الطاقة الاستيعابية لكل فرع</p>
                 </div>
                 <span className="text-xs font-bold text-[#8C6D53]">
                   {branches.length} فروع مفعلة
@@ -711,12 +739,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
                     <div 
                       key={stat.branch.id} 
                       onClick={() => setSelectedBranchId(stat.branch.id)}
-                      onMouseEnter={() => setHoveredBranchId(stat.branch.id)}
-                      onMouseLeave={() => setHoveredBranchId(null)}
                       className="flex-1 flex flex-col items-center gap-1.5 h-full justify-end cursor-pointer group"
                     >
                       <span className="text-[10px] font-bold text-[#4A2F18] opacity-0 group-hover:opacity-100 transition tabular-nums bg-white px-1 rounded shadow-xs border border-gray-200">
-                        {stat.studentsCount} طالب ({stat.occupancy}%)
+                        {stat.studentsCount} طالب ({stat.occupancy}% إشغال منتظم)
                       </span>
                       <div className="w-full bg-[#E8DCCF]/50 rounded-t-lg h-full flex items-end overflow-hidden">
                         <div 
@@ -987,7 +1013,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
                       {stat.attendanceRate}%
                     </td>
                     <td className="py-3 px-3 tabular-nums font-bold text-blue-800">
-                      {stat.collected.toLocaleString()} ج ({stat.collectionRate}%)
+                      <span>{stat.totalCash.toLocaleString()} ج ({stat.collectionRate}%)</span>
+                      {stat.salesRevenue > 0 && (
+                        <span className="block text-[10px] text-[#8C6D53] font-normal">
+                          اشتراكات: {stat.collected.toLocaleString()} • متجر: {stat.salesRevenue.toLocaleString()}
+                        </span>
+                      )}
                     </td>
                     <td className="py-3 px-3 tabular-nums font-black text-red-600">
                       {stat.arrears > 0 ? `${stat.arrears.toLocaleString()} ج` : '0 ج'}
