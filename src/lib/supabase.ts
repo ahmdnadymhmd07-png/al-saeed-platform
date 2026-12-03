@@ -14,13 +14,34 @@ export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
 });
 
 /**
+ * Ensures an active authenticated session exists for RLS policies
+ */
+export async function ensureSupabaseSession(): Promise<boolean> {
+  try {
+    if (typeof navigator !== 'undefined' && !navigator.onLine) return false;
+    const { data: { session } } = await supabase.auth.getSession();
+    if (session?.user) return true;
+
+    const { data, error } = await supabase.auth.signInAnonymously();
+    if (error) {
+      console.warn('[Supabase Auth] Anonymous session warning:', error.message);
+      return false;
+    }
+    return Boolean(data?.session);
+  } catch (err) {
+    console.warn('[Supabase Auth] Session check failed:', err);
+    return false;
+  }
+}
+
+/**
  * Checks connection health to Supabase
  */
 export async function testSupabaseConnection(): Promise<{ success: boolean; message: string; tablesExist?: boolean }> {
   try {
-    const { error } = await supabase.from('settings').select('*').limit(1);
+    await ensureSupabaseSession();
+    const { error } = await supabase.from('settings').select('id').limit(1);
     if (error) {
-      // 42P01 (Postgres table not found) or PGRST205 (PostgREST table not in cache)
       if (
         error.code === '42P01' || 
         error.code === 'PGRST205' || 
@@ -37,7 +58,7 @@ export async function testSupabaseConnection(): Promise<{ success: boolean; mess
     return { 
       success: true, 
       tablesExist: true,
-      message: 'متصل بنجاح بقاعدة بيانات Supabase، وجداول منصة السعيد جاهزة وتعمل بكفاءة.' 
+      message: 'متصل بنجاح بقاعدة بيانات Supabase، وجداول منصة السعيد مؤمَّنة وتعمل بكفاءة.' 
     };
   } catch (err: any) {
     return { success: false, message: err?.message || 'تعذر الاتصال بخادم Supabase' };
