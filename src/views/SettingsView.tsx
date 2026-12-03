@@ -14,6 +14,7 @@ import {
   Trash2,
   Sliders,
   Eye,
+  EyeOff,
   Stamp,
   Sparkles,
   Info,
@@ -21,7 +22,8 @@ import {
   RefreshCw,
   Copy,
   Check,
-  ShieldAlert
+  ShieldAlert,
+  KeyRound
 } from 'lucide-react';
 
 import { getSupabaseDetails, testSupabaseConnection } from '../lib/supabase';
@@ -89,6 +91,7 @@ export const SettingsView: React.FC = () => {
 
   const [activeTab, setActiveTab] = useState<SettingsTab>(isAdmin ? 'users' : 'general');
   const [localSettings, setLocalSettings] = useState(settings);
+  const [showMasterPin, setShowMasterPin] = useState(false);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [dbSyncLoading, setDbSyncLoading] = useState(false);
   const [dbNotice, setDbNotice] = useState<string | null>(null);
@@ -187,7 +190,7 @@ export const SettingsView: React.FC = () => {
     setEditFullName(user.fullName);
     setEditUsername(user.username);
     setEditPhone(user.phone || '');
-    setEditPassword(user.password || '');
+    setEditPassword(''); // يبدأ فارغاً للاحتفاظ بكلمة المرور الحالية ما لم يكتب المدير كلمة جديدة
     setEditRole(user.role);
     setEditRoleCustomTitle(user.roleCustomTitle || '');
     const isAll = user.branchIds.includes('all');
@@ -200,6 +203,11 @@ export const SettingsView: React.FC = () => {
   const handleCreateUser = (e: React.FormEvent) => {
     e.preventDefault();
     if (!newFullName.trim() || !newUsername.trim()) return;
+
+    if (newPassword.trim().length < 6) {
+      alert('يرجى إدخال كلمة مرور لا تقل عن 6 خانات لحماية حساب الموظف.');
+      return;
+    }
 
     const branchIds = newBranchScope === 'all' ? ['all'] : newSelectedBranchIds;
 
@@ -234,13 +242,18 @@ export const SettingsView: React.FC = () => {
     e.preventDefault();
     if (!userToEdit || !editFullName.trim() || !editUsername.trim()) return;
 
+    if (editPassword.trim() && editPassword.trim().length < 6) {
+      alert('كلمة المرور الجديدة يجب أن تتكون من 6 خانات على الأقل.');
+      return;
+    }
+
     const branchIds = editBranchScope === 'all' ? ['all'] : editSelectedBranchIds;
 
     updateUser(userToEdit.id, {
       fullName: editFullName.trim(),
       username: editUsername.trim(),
       phone: editPhone.trim(),
-      password: editPassword.trim(),
+      password: editPassword.trim() ? editPassword.trim() : userToEdit.password,
       role: editRole,
       roleCustomTitle: editRoleCustomTitle.trim() || undefined,
       branchIds: branchIds.length > 0 ? branchIds : ['all'],
@@ -255,6 +268,11 @@ export const SettingsView: React.FC = () => {
 
   const handleSaveSettings = (e: React.FormEvent) => {
     e.preventDefault();
+    const pinVal = String((localSettings as any).masterAdminPin || '').trim();
+    if (pinVal && pinVal.length < 6) {
+      alert('رمز اعتماد الإدارة (Master PIN) يجب أن يتكون من 6 أرقام أو خانات على الأقل.');
+      return;
+    }
     updateSettings(localSettings);
     setSuccessMessage('تم حفظ وتحديث إعدادات المدرسة واللوائح وقالب التقارير بنجاح!');
     setTimeout(() => setSuccessMessage(null), 4000);
@@ -291,6 +309,7 @@ export const SettingsView: React.FC = () => {
   };
 
   const supabaseDetails = getSupabaseDetails();
+  const currentMasterPin = String((localSettings as any).masterAdminPin || '');
 
   return (
     <div className="space-y-6">
@@ -306,7 +325,6 @@ export const SettingsView: React.FC = () => {
           </div>
 
           <div className="flex flex-wrap items-center gap-1 bg-[#F6EEE4] p-1 rounded-xl text-xs font-bold">
-            {/* تبويب حسابات العاملين — للأدمن فقط */}
             {isAdmin && (
               <button
                 type="button"
@@ -320,7 +338,6 @@ export const SettingsView: React.FC = () => {
               </button>
             )}
 
-            {/* تبويب قاعدة البيانات التقني — لصاحب النظام التقني فقط */}
             {isPrimaryTechAdmin && (
               <button
                 type="button"
@@ -388,7 +405,6 @@ export const SettingsView: React.FC = () => {
               قوالب واتساب
             </button>
 
-            {/* تبويب سجل الرقابة — للأدمن فقط */}
             {isAdmin && (
               <button
                 type="button"
@@ -401,7 +417,6 @@ export const SettingsView: React.FC = () => {
               </button>
             )}
 
-            {/* تبويب النسخ الاحتياطي وتفريغ البيانات — للأدمن فقط */}
             {isAdmin && (
               <button
                 type="button"
@@ -431,8 +446,7 @@ export const SettingsView: React.FC = () => {
             <div>
               <h3 className="text-sm font-bold text-[#4A2F18]">حسابات العاملين وتحديد الصفة ونطاق الفروع والصلاحيات</h3>
               <p className="text-xs text-[#8C6D53]">
-                التصنيفات المعتمدة: (المدير والأعضاء • مشرفة التحصيل المالي • مدخلة البيانات • أدوار مخصصة).
-                يمكنك حصر الحساب على فرع معين أو السماح بكافة الفروع، وتخصيص التبويبات المتاحة له بدقة.
+                التصنيفات المعتمدة: (المدير والأعضاء • مشرفة التحصيل المالي • مدخلة البيانات • مشرفة الغياب • أدوار مخصصة).
               </p>
             </div>
 
@@ -462,7 +476,7 @@ export const SettingsView: React.FC = () => {
             <div className="space-y-1">
               <span className="font-bold text-amber-900">ملاحظة حول تجربة وفحص الحسابات:</span>
               <p className="text-[11px] text-amber-900/90 leading-relaxed">
-                يمكنك تجربة واجهة أي موظف فوراً بالنقر على زر <strong>(تجربة الحساب)</strong> في بطاقة الموظف بالأسفل، أو من القائمة العلوية للهيدر.
+                يمكنك تجربة واجهة أي موظف فوراً بالنقر على زر <strong>(تجربة الحساب)</strong> في بطاقة الموظف بالأسفل لمعاينة صلاحياته.
               </p>
             </div>
           </div>
@@ -959,7 +973,7 @@ export const SettingsView: React.FC = () => {
 
       {/* TAB 4: GENERAL & IDENTITY */}
       {activeTab === 'general' && (
-        <form onSubmit={handleSaveSettings} className="bg-[#FFFFFF] p-6 rounded-2xl border border-[#E8DCCF] shadow-2xs space-y-4 text-xs">
+        <form onSubmit={handleSaveSettings} className="bg-[#FFFFFF] p-6 rounded-2xl border border-[#E8DCCF] shadow-2xs space-y-5 text-xs">
           <h3 className="text-sm font-bold text-[#4A2F18] border-b border-[#E8DCCF] pb-2">بيانات وهوية المدرسة والجمعية</h3>
 
           <div className="p-4 bg-gradient-to-r from-[#F6EEE4] via-[#FDFBF7] to-[#F6EEE4] rounded-2xl border border-[#D4AF37]/50 shadow-xs flex flex-col sm:flex-row items-center justify-between gap-4">
@@ -1052,6 +1066,49 @@ export const SettingsView: React.FC = () => {
               />
             </div>
           </div>
+
+          {/* قسم إعداد رمز اعتماد الإدارة السري Master PIN — يظهر للمدير فقط */}
+          {isAdmin && (
+            <div className="p-4 bg-amber-50/70 border border-amber-200 rounded-2xl space-y-2.5">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <KeyRound className="w-4 h-4 text-[#4A2F18]" />
+                  <h4 className="text-xs font-extrabold text-[#4A2F18]">
+                    رمز تفويض واعتماد الإدارة السري (Master PIN)
+                  </h4>
+                </div>
+                <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                  currentMasterPin.trim().length >= 6
+                    ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
+                    : 'bg-red-100 text-red-700 border border-red-200'
+                }`}>
+                  {currentMasterPin.trim().length >= 6 ? 'مفعّل وجاهز للاستخدام' : 'غير مضبوط (الاستعادة الذاتية مغلقة)'}
+                </span>
+              </div>
+
+              <p className="text-[11px] text-[#6D4C3D] leading-relaxed">
+                يُستخدم هذا الرمز السري (6 أرقام أو أكثر) لتفويض إعادة تعيين كلمات المرور في نافذة «نسيان كلمة المرور». اتركه فارغاً إذا كنت تفضل إغلاق الاستعادة الذاتية بالكامل.
+              </p>
+
+              <div className="relative max-w-xs">
+                <input
+                  type={showMasterPin ? 'text' : 'password'}
+                  value={currentMasterPin}
+                  onChange={(e) => setLocalSettings(prev => ({ ...prev, masterAdminPin: e.target.value } as any))}
+                  placeholder="أدخل 6 أرقام أو أكثر..."
+                  className="w-full pl-9 pr-3 py-2 rounded-xl border border-amber-300 bg-white font-mono font-bold text-[#4A2F18] tracking-widest"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowMasterPin(!showMasterPin)}
+                  className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[#8C6D53] hover:text-[#4A2F18] cursor-pointer"
+                  title={showMasterPin ? 'إخفاء الرمز' : 'إظهار الرمز'}
+                >
+                  {showMasterPin ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
+            </div>
+          )}
 
           <div className="pt-3 border-t border-[#E8DCCF]">
             <label className="block text-xs font-bold text-[#4A2F18] mb-1">نص شروط الالتحاق للطباعة والتوقيع</label>
@@ -1276,7 +1333,6 @@ export const SettingsView: React.FC = () => {
               </label>
             </div>
 
-            {/* أدوات التصفير وإعادة الضبط الخطرة — لصاحب النظام التقني فقط */}
             {isPrimaryTechAdmin && (
               <>
                 <div className="p-4 rounded-xl border border-red-200 bg-red-50 flex flex-col justify-between">
@@ -1677,10 +1733,12 @@ export const SettingsView: React.FC = () => {
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold text-[#4A2F18] mb-1">كلمة المرور المؤقتة</label>
+                  <label className="block text-xs font-bold text-[#4A2F18] mb-1">كلمة المرور (6 خانات على الأقل) *</label>
                   <input
                     type="password"
-                    placeholder="••••••••"
+                    required
+                    minLength={6}
+                    placeholder="••••••"
                     value={newPassword}
                     onChange={(e) => setNewPassword(e.target.value)}
                     className="w-full px-3 py-2 rounded-xl border border-[#E8DCCF] bg-[#FBF8F5]"
@@ -1701,7 +1759,7 @@ export const SettingsView: React.FC = () => {
 
               <div className="p-3.5 bg-[#F6EEE4] rounded-xl border border-[#E8DCCF] space-y-2">
                 <label className="block text-xs font-bold text-[#4A2F18]">الصفة والتصنيف الوظيفي الأساسي:</label>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <button
                     type="button"
                     onClick={() => handleRoleChangeForAdd('admin')}
@@ -1733,6 +1791,17 @@ export const SettingsView: React.FC = () => {
                   >
                     <span className="font-bold block text-xs">مدخلة البيانات</span>
                     <span className={`text-[10px] block mt-0.5 ${newRole === 'data_entry' ? 'text-amber-200' : 'text-[#8C6D53]'}`}>الطلاب والتحضير والحلقات</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => handleRoleChangeForAdd('attendance_supervisor')}
+                    className={`p-2.5 rounded-lg border text-right transition cursor-pointer ${
+                      newRole === 'attendance_supervisor' ? 'bg-[#4A2F18] text-white border-[#4A2F18]' : 'bg-white text-[#4A2F18] border-[#E8DCCF]'
+                    }`}
+                  >
+                    <span className="font-bold block text-xs">مشرفة الغياب والحضور</span>
+                    <span className={`text-[10px] block mt-0.5 ${newRole === 'attendance_supervisor' ? 'text-amber-200' : 'text-[#8C6D53]'}`}>التحضير، الانضباط، وإشعارات واتساب</span>
                   </button>
                 </div>
 
@@ -1956,7 +2025,7 @@ export const SettingsView: React.FC = () => {
 
               <div className="p-3.5 bg-[#F6EEE4] rounded-xl border border-[#E8DCCF] space-y-2">
                 <label className="block text-xs font-bold text-[#4A2F18]">الصفة والتصنيف الوظيفي:</label>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <button
                     type="button"
                     onClick={() => setEditRole('admin')}
@@ -1988,6 +2057,17 @@ export const SettingsView: React.FC = () => {
                   >
                     <span className="font-bold block text-xs">مدخلة البيانات</span>
                     <span className={`text-[10px] block mt-0.5 ${editRole === 'data_entry' ? 'text-amber-200' : 'text-[#8C6D53]'}`}>الطلاب والتحضير والحلقات</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setEditRole('attendance_supervisor')}
+                    className={`p-2.5 rounded-lg border text-right transition cursor-pointer ${
+                      editRole === 'attendance_supervisor' ? 'bg-[#4A2F18] text-white border-[#4A2F18]' : 'bg-white text-[#4A2F18] border-[#E8DCCF]'
+                    }`}
+                  >
+                    <span className="font-bold block text-xs">مشرفة الغياب والحضور</span>
+                    <span className={`text-[10px] block mt-0.5 ${editRole === 'attendance_supervisor' ? 'text-amber-200' : 'text-[#8C6D53]'}`}>التحضير، الانضباط، وإشعارات واتساب</span>
                   </button>
                 </div>
 
