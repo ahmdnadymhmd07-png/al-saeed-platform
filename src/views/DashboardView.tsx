@@ -669,7 +669,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
                 </div>
 
                 <div className="p-3 bg-amber-50/80 border border-amber-200 rounded-xl">
-                  <span className="text-[11px] text-amber-900 block font-bold">إعفاءات أيتام وخصم إخوة</span>
+                  <span className="text-[11px] text-amber-900 block font-bold">إعفاءات الأيتام وغير القادرين وخصم الإخوة</span>
                   <span className="text-base font-black text-amber-950 tabular-nums mt-0.5 block">
                     {totalDiscountsGiven.toLocaleString()} ج.م
                   </span>
