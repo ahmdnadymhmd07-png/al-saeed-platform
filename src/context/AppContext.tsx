@@ -148,6 +148,14 @@ const normalizeStudent = (s: any): Student => {
   };
 };
 
+const DEFAULT_EXCUSED_TEMPLATE: MessageTemplate = {
+  id: 'tpl_excused_default',
+  type: 'excused' as any,
+  name: 'إشعار غياب بعذر',
+  template:
+    'السلام عليكم ورحمة الله وبركاته، ولي أمر الطالب/ ـة {اسم_الطالب} الكريم، نحيطكم علماً بتسجيل غياب نجلكم بعذر اليوم {التاريخ} عن مجموعة {المجموعة} في {القسم} بـ{اسم_المدرسة}{تفاصيل_العذر}. تم قبول العذر، ونرجو المتابعة وحثه على استدراك ما فاته.'
+};
+
 interface AppContextType {
   currentUser: User;
   setCurrentUser: (user: User) => void;
@@ -713,6 +721,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, []);
 
   useEffect(() => {
+    const hasExcused = messageTemplates.some(t => (t.type as string) === 'excused');
+    if (!hasExcused) {
+      setMessageTemplates(prev => {
+        if (prev.some(t => (t.type as string) === 'excused')) return prev;
+        const next = [...prev, DEFAULT_EXCUSED_TEMPLATE];
+        saveToStorage('messageTemplates', next);
+        upsertRecord('message_templates', mappers.messageTemplate.toDb(DEFAULT_EXCUSED_TEMPLATE));
+        return next;
+      });
+    }
+  }, [messageTemplates]);
+
+  useEffect(() => {
     const handleOnline = async () => {
       setSyncStatusMessage('عادت الشبكة! جارٍ رفع البيانات المحفوظة محلياً...');
       await fetchFromSupabase();
@@ -1227,7 +1248,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const stagePlan = settings.feePlans.find(p => p.stage === s.stage) || settings.feePlans[0];
       const grossAmount = stagePlan.monthlyAmount;
 
-      // حساب الإعفاء أو الخصم سواء كان الطالب يتيماً أو غير مقتدر/مستثنى
       let exemptionOrDiscount = 0;
       if (s.feeMode === 'exempt') {
         exemptionOrDiscount = grossAmount;
@@ -1237,7 +1257,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         exemptionOrDiscount = grossAmount;
       }
 
-      // خصم الإخوة يُطبق فقط إذا كان الطالب غير معفى بالكامل
       let siblingDiscount = 0;
       if (s.feeMode !== 'exempt' && s.familyId && (familyCounts[s.familyId] || 0) >= 2) {
         const count = familyCounts[s.familyId];
