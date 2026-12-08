@@ -190,7 +190,7 @@ export const SettingsView: React.FC = () => {
     setEditFullName(user.fullName);
     setEditUsername(user.username);
     setEditPhone(user.phone || '');
-    setEditPassword(''); // يبدأ فارغاً للاحتفاظ بكلمة المرور الحالية ما لم يكتب المدير كلمة جديدة
+    setEditPassword('');
     setEditRole(user.role);
     setEditRoleCustomTitle(user.roleCustomTitle || '');
     const isAll = user.branchIds.includes('all');
@@ -1220,30 +1220,56 @@ export const SettingsView: React.FC = () => {
       )}
 
       {/* TAB 6: WHATSAPP TEMPLATES */}
-      {activeTab === 'templates' && (
-        <div className="bg-[#FFFFFF] p-6 rounded-2xl border border-[#E8DCCF] shadow-2xs space-y-4 text-xs">
-          <div className="flex items-center justify-between border-b border-[#E8DCCF] pb-2">
-            <h3 className="text-sm font-bold text-[#4A2F18]">تعديل قوالب رسائل واتساب المتغيرة</h3>
-            <span className="text-[11px] text-[#8C6D53]">
-              المتغيرات المدعومة: {'{اسم_الطالب}'} {'{التاريخ}'} {'{المبلغ}'} {'{الشهر}'} {'{اسم_المدرسة}'}
-            </span>
-          </div>
+      {activeTab === 'templates' && (() => {
+        const excusedTemplate = messageTemplates.find(t => (t.type as string) === 'excused');
+        const defaultExcusedDraft =
+          'السلام عليكم ورحمة الله وبركاته، ولي أمر الطالب/ ـة {اسم_الطالب} الكريم، نحيطكم علماً بتسجيل غياب نجلكم بعذر اليوم {التاريخ} عن مجموعة {المجموعة} في {القسم} بـ{اسم_المدرسة}{تفاصيل_العذر}. تم قبول العذر، ونرجو المتابعة وحثه على استدراك ما فاته.';
 
-          <div className="space-y-4">
-            {messageTemplates.map(tpl => (
-              <div key={tpl.id} className="p-4 bg-[#F6EEE4] rounded-xl border border-[#E8DCCF] space-y-2">
-                <span className="font-bold text-xs text-[#4A2F18] block">{tpl.name}</span>
-                <textarea
-                  rows={3}
-                  value={tpl.template}
-                  onChange={(e) => updateMessageTemplate(tpl.id, e.target.value)}
-                  className="w-full p-2.5 rounded-lg border border-[#E8DCCF] bg-white leading-relaxed text-xs"
-                />
-              </div>
-            ))}
+        return (
+          <div className="bg-[#FFFFFF] p-6 rounded-2xl border border-[#E8DCCF] shadow-2xs space-y-4 text-xs">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-[#E8DCCF] pb-2">
+              <h3 className="text-sm font-bold text-[#4A2F18]">تعديل قوالب رسائل واتساب المتغيرة</h3>
+              <span className="text-[11px] text-[#8C6D53]">
+                المتغيرات المدعومة: {'{اسم_الطالب}'} {'{التاريخ}'} {'{القسم}'} {'{المجموعة}'} {'{العذر}'} {'{تفاصيل_العذر}'} {'{المبلغ}'} {'{الشهر}'} {'{اسم_المدرسة}'}
+              </span>
+            </div>
+
+            <div className="space-y-4">
+              {messageTemplates.map(tpl => (
+                <div key={tpl.id} className="p-4 bg-[#F6EEE4] rounded-xl border border-[#E8DCCF] space-y-2">
+                  <span className="font-bold text-xs text-[#4A2F18] block">{tpl.name}</span>
+                  <textarea
+                    rows={3}
+                    value={tpl.template}
+                    onChange={(e) => updateMessageTemplate(tpl.id, e.target.value)}
+                    className="w-full p-2.5 rounded-lg border border-[#E8DCCF] bg-white leading-relaxed text-xs"
+                  />
+                </div>
+              ))}
+
+              {!excusedTemplate && (
+                <div className="p-4 bg-[#F6EEE4] rounded-xl border border-[#E8DCCF] space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-bold text-xs text-[#4A2F18]">إشعار غياب بعذر (قالب افتراضي)</span>
+                    <span className="text-[10px] bg-amber-100 text-amber-900 px-2 py-0.5 rounded font-bold">
+                      يُفعّل تلقائياً في رسائل واتساب
+                    </span>
+                  </div>
+                  <textarea
+                    rows={3}
+                    readOnly
+                    value={defaultExcusedDraft}
+                    className="w-full p-2.5 rounded-lg border border-[#E8DCCF] bg-white/80 leading-relaxed text-xs text-[#4A2F18]"
+                  />
+                  <p className="text-[11px] text-[#8C6D53]">
+                    لجعل هذا القالب قابلاً للتعديل والحفظ الدائم ضمن قوالب النظام، يُضاف عنصر بنوع <code className="font-mono">excused</code> في مصفوفة القوالب الأولية (أو ابعت ملف <code className="font-mono">AppContext.tsx</code> / <code className="font-mono">initialData.ts</code> لأضيفه لك).
+                  </p>
+                </div>
+              )}
+            </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* TAB 7: AUDIT LOG (ADMIN ONLY) */}
       {activeTab === 'audit' && isAdmin && (
