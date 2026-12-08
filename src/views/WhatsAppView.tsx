@@ -20,7 +20,7 @@ export const WhatsAppView: React.FC = () => {
     selectedBranchId 
   } = useApp();
 
-  const [activeTab, setActiveTab] = useState<'absent' | 'late' | 'logs'>('absent');
+  const [activeTab, setActiveTab] = useState<'absent' | 'excused' | 'late' | 'logs'>('absent');
   const [selectedDate, setSelectedDate] = useState<string>(new Date().toISOString().slice(0, 10));
   const [searchQuery, setSearchQuery] = useState('');
 
@@ -67,6 +67,20 @@ export const WhatsAppView: React.FC = () => {
     });
   }, [studentAttendance, selectedDate, selectedBranchId, searchQuery, students]);
 
+  // Find students excused on selectedDate
+  const excusedTodayAttendance = useMemo(() => {
+    return studentAttendance.filter(a => {
+      if (a.date !== selectedDate) return false;
+      if (a.status !== 'excused') return false;
+      if (selectedBranchId !== 'all' && a.branchId !== selectedBranchId) return false;
+      if (searchQuery.trim()) {
+        const st = students.find(s => s.id === a.studentId);
+        if (!st?.fullName.toLowerCase().includes(searchQuery.toLowerCase())) return false;
+      }
+      return true;
+    });
+  }, [studentAttendance, selectedDate, selectedBranchId, searchQuery, students]);
+
   // Find overdue dues
   const overdueDues = useMemo(() => {
     return dues.filter(d => {
@@ -98,14 +112,16 @@ export const WhatsAppView: React.FC = () => {
   // Handle single send
   const handleSendMessage = async (
     studentId: string,
-    type: 'absent' | 'late',
+    type: 'absent' | 'excused' | 'late',
     customText: string
   ) => {
     const student = students.find(s => s.id === studentId);
     if (!student || !student.guardianPhone) return;
 
-    const tpl = messageTemplates.find(t => t.type === type) || messageTemplates[0];
-    const logTypeName = tpl?.name || (type === 'absent' ? 'تنبيه غياب' : 'تذكير سداد');
+    const tpl = messageTemplates.find(t => (t.type as string) === type) || messageTemplates[0];
+    const fallbackLabel =
+      type === 'absent' ? 'تنبيه غياب' : type === 'excused' ? 'إشعار غياب بعذر' : 'تذكير سداد';
+    const logTypeName = tpl?.name || fallbackLabel;
 
     await logMessageSent({
       studentId: student.id,
@@ -133,7 +149,7 @@ export const WhatsAppView: React.FC = () => {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {/* اختيار التاريخ لتنبيهات الغياب */}
+            {/* اختيار التاريخ لتنبيهات الغياب والأعذار */}
             <div className="flex items-center gap-1.5 bg-[#F6EEE4] px-3 py-1.5 rounded-xl border border-[#E8DCCF] text-xs">
               <Calendar className="w-4 h-4 text-[#8C6D53]" />
               <span className="font-bold text-[#4A2F18]">التاريخ:</span>
@@ -153,6 +169,14 @@ export const WhatsAppView: React.FC = () => {
                 }`}
               >
                 تنبيهات الغياب ({absentTodayAttendance.length})
+              </button>
+              <button
+                onClick={() => setActiveTab('excused')}
+                className={`px-3 py-1.5 text-xs font-bold rounded-lg transition cursor-pointer ${
+                  activeTab === 'excused' ? 'bg-[#4A2F18] text-white' : 'text-[#6D4C3D]'
+                }`}
+              >
+                الغياب بعذر ({excusedTodayAttendance.length})
               </button>
               <button
                 onClick={() => setActiveTab('late')}
@@ -195,7 +219,7 @@ export const WhatsAppView: React.FC = () => {
               قائمة الطلاب الغائبين ليوم {selectedDate}
             </h3>
             <span className="text-[11px] text-[#8C6D53]">
-              الغياب بعذر لا يُدرج هنا تلقائياً
+              الغياب بعذر متاح في تبويب «الغياب بعذر»
             </span>
           </div>
 
@@ -218,7 +242,7 @@ export const WhatsAppView: React.FC = () => {
                 );
 
                 const defaultAbsentTpl =
-                  'السلام عليكم ورحمة الله وبركاته، ولي أمر الطالب {اسم_الطالب}، نحيطكم علماً بتغيب نجلكم عن {القسم} ({المجموعة}) بتاريخ {التاريخ} في {اسم_المدرسة}. نرجو المتابعة.';
+                  'السلام عليكم ورحمة الله وبركاته، ولي أمر الطالب/ ـة {اسم_الطالب} الكريم، نحيطكم علماً بتغيب نجلكم اليوم {التاريخ} عن مجموعة {المجموعة} في {القسم} بـ{اسم_المدرسة}. نرجو المتابعة وحثه على المواظبة.';
                 const template = messageTemplates.find(t => t.type === 'absent')?.template || defaultAbsentTpl;
 
                 const msgText = generateMessageText(template, {
@@ -252,6 +276,102 @@ export const WhatsAppView: React.FC = () => {
                       {hasPhone ? (
                         <button
                           onClick={() => handleSendMessage(att.studentId, 'absent', msgText)}
+                          className="px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl text-xs font-bold transition shadow-xs cursor-pointer flex items-center gap-1.5"
+                        >
+                          <Send className="w-3.5 h-3.5" />
+                          <span>إرسال واتساب (wa.me)</span>
+                        </button>
+                      ) : (
+                        <span className="px-3 py-1.5 bg-red-50 text-red-700 border border-red-200 rounded-xl text-[11px] font-bold flex items-center gap-1">
+                          <AlertCircle className="w-3.5 h-3.5" />
+                          <span>رقم الهاتف غير مكتمل</span>
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Tab 1.5: Excused Students Queue */}
+      {activeTab === 'excused' && (
+        <div className="bg-[#FFFFFF] rounded-2xl border border-[#E8DCCF] overflow-hidden shadow-2xs">
+          <div className="p-4 bg-[#F6EEE4] border-b border-[#E8DCCF] flex items-center justify-between">
+            <h3 className="text-xs font-bold text-[#4A2F18]">
+              قائمة الطلاب الغائبين بعذر ليوم {selectedDate}
+            </h3>
+            <span className="text-[11px] text-[#8C6D53]">
+              إشعار قبول العذر ومتابعة استدراك ما فات الطالب
+            </span>
+          </div>
+
+          <div className="divide-y divide-[#E8DCCF]">
+            {excusedTodayAttendance.length === 0 ? (
+              <div className="p-8 text-center text-xs text-[#8C6D53]">
+                لا توجد حالات غياب بعذر مسجلة في هذا التاريخ.
+              </div>
+            ) : (
+              excusedTodayAttendance.map(att => {
+                const student = students.find(s => s.id === att.studentId);
+                if (!student) return null;
+
+                const groupId = att.departmentId === 'tahfeez' ? student.tahfeezGroupId : student.tarbawiGroupId;
+                const groupName = groups.find(g => g.id === groupId)?.name || 'الحلقة المعتمدة';
+                const hasPhone = formatEgyptPhoneForWhatsApp(student.guardianPhone).length >= 11;
+
+                const hasSent = messageLogs.some(
+                  l => l.studentId === att.studentId && l.sentAt.startsWith(selectedDate) && l.text.includes(selectedDate)
+                );
+
+                const rawReason = ((att as any).note || (att as any).reason || (att as any).excuse || '').trim();
+                const excuseClause = rawReason ? ` بعذر (${rawReason})` : '';
+
+                const defaultExcusedTpl =
+                  'السلام عليكم ورحمة الله وبركاته، ولي أمر الطالب/ ـة {اسم_الطالب} الكريم، نحيطكم علماً بتسجيل غياب نجلكم بعذر اليوم {التاريخ} عن مجموعة {المجموعة} في {القسم} بـ{اسم_المدرسة}{تفاصيل_العذر}. تم قبول العذر، ونرجو المتابعة وحثه على استدراك ما فاته.';
+                const template =
+                  messageTemplates.find(t => (t.type as string) === 'excused')?.template || defaultExcusedTpl;
+
+                const msgText = generateMessageText(template, {
+                  اسم_الطالب: student.fullName,
+                  التاريخ: selectedDate,
+                  القسم: att.departmentId === 'tahfeez' ? 'قسم التحفيظ' : 'لقاء الجمعة التربوي',
+                  المجموعة: groupName,
+                  اسم_المدرسة: settings.schoolName,
+                  العذر: rawReason || 'عذر مقبول',
+                  تفاصيل_العذر: excuseClause
+                });
+
+                return (
+                  <div key={att.id} className="p-4 flex flex-col md:flex-row md:items-center justify-between gap-4 hover:bg-[#FDFBF9]">
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-bold text-xs text-[#4A2F18]">{student.fullName}</span>
+                        <span className="text-[10px] text-[#8C6D53] tabular-nums dir-ltr">
+                          ({student.guardianPhone || 'بدون رقم'})
+                        </span>
+                        {rawReason && (
+                          <span className="text-[10px] bg-amber-50 text-amber-800 border border-amber-200 px-2 py-0.5 rounded font-bold">
+                            العذر: {rawReason}
+                          </span>
+                        )}
+                        {hasSent && (
+                          <span className="text-[10px] bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded font-bold">
+                            تم فتح الرابط مسبقاً
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-[11px] text-[#8C6D53] mt-1 bg-[#FBF8F5] p-2 rounded-lg border border-[#E8DCCF]/60 max-w-2xl">
+                        "{msgText}"
+                      </p>
+                    </div>
+
+                    <div className="flex items-center gap-2 shrink-0">
+                      {hasPhone ? (
+                        <button
+                          onClick={() => handleSendMessage(att.studentId, 'excused', msgText)}
                           className="px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl text-xs font-bold transition shadow-xs cursor-pointer flex items-center gap-1.5"
                         >
                           <Send className="w-3.5 h-3.5" />
