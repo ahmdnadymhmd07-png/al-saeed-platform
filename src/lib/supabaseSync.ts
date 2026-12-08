@@ -875,24 +875,24 @@ export async function upsertRecord(tableName: string, record: any): Promise<bool
     }
 
     await ensureSupabaseSession();
-    const { error } = await supabase.from(tableName).upsert(record);
+    const { error } = await supabase
+      .from(tableName)
+      .upsert(record, { onConflict: 'id' });
+
     if (error) {
-      console.warn(`[Supabase Error] تعذر الحفظ المباشر في "${tableName}"، تحويل للطابور:`, error.message);
+      console.warn(`[Supabase Error] تعذر الحفظ المباشر في "${tableName}":`, error.message, error.details || '');
       addToOfflineQueue(tableName, 'upsert', record);
-      return true;
+      return false;
     }
     console.log(`[Supabase Success] تم الحفظ بنجاح في "${tableName}"`);
     return true;
   } catch (err: any) {
     console.warn(`[Supabase Exception] تحويل للطابور المحلي لجدول "${tableName}":`, err);
     addToOfflineQueue(tableName, 'upsert', record);
-    return true;
+    return false;
   }
 }
 
-/**
- * Insert or Upsert batch records to Supabase
- */
 export async function insertBatch(tableName: string, records: any[]): Promise<boolean> {
   if (!records || records.length === 0) return true;
   try {
@@ -902,17 +902,20 @@ export async function insertBatch(tableName: string, records: any[]): Promise<bo
     }
 
     await ensureSupabaseSession();
-    const { error } = await supabase.from(tableName).upsert(records);
+    const { error } = await supabase
+      .from(tableName)
+      .upsert(records, { onConflict: 'id' });
+
     if (error) {
-      console.warn(`[Supabase Batch Error] تحويل الدفعة للطابور المحلي:`, error.message);
+      console.warn(`[Supabase Batch Error] تحويل الدفعة للطابور المحلي:`, error.message, error.details || '');
       records.forEach(r => addToOfflineQueue(tableName, 'upsert', r));
-      return true;
+      return false;
     }
     return true;
   } catch (err: any) {
     console.warn(`[Supabase Batch Exception] تحويل الدفعة للطابور المحلي:`, err);
     records.forEach(r => addToOfflineQueue(tableName, 'upsert', r));
-    return true;
+    return false;
   }
 }
 
