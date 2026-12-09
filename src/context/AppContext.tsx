@@ -248,7 +248,7 @@ interface AppContextType {
   canUserAccessModule: (moduleName: string) => boolean;
 
   isAuthenticated: boolean;
-  login: (usernameOrPhone: string, password?: string) => boolean;
+  login: (usernameOrPhone: string, password?: string) => Promise<boolean> | boolean;
   logout: () => void;
   clearMockData: () => void;
 
@@ -471,20 +471,50 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
-  const login = (usernameOrPhone: string, password?: string): boolean => {
+  const normalizePhoneForMatch = (p: string) => {
+    const digits = (p || '').replace(/\D/g, '');
+    if (digits.startsWith('201') && digits.length === 12) return '0' + digits.slice(2);
+    if (digits.startsWith('1') && digits.length === 10) return '0' + digits;
+    return digits;
+  };
+
+  const login = async (usernameOrPhone: string, password?: string): Promise<boolean> => {
     const rawInput = usernameOrPhone.trim();
     const trimmed = rawInput.toLowerCase();
+    const normalizedInputPhone = normalizePhoneForMatch(rawInput);
     const trimmedPass = (password || '').trim();
 
     if (!trimmed || !trimmedPass) {
       return false;
     }
 
-    const found = users.find(u => {
-      const uName = u.username.trim().toLowerCase();
-      const uPhone = (u.phone || '').trim();
-      return uName === trimmed || (uPhone !== '' && uPhone === rawInput);
-    });
+    const matchUser = (list: User[]) =>
+      list.find(u => {
+        const uName = (u.username || '').trim().toLowerCase();
+        const uPhone = (u.phone || '').trim();
+        const uPhoneNorm = normalizePhoneForMatch(uPhone);
+        return (
+          uName === trimmed ||
+          (uPhone !== '' && uPhone === rawInput) ||
+          (normalizedInputPhone !== '' && uPhoneNorm === normalizedInputPhone)
+        );
+      });
+
+    let found = matchUser(users);
+
+    // إذا لم يُعثر عليه محلياً، نجلب أحدث قائمة مستخدمين من Supabase مباشرة
+    if (!found) {
+      try {
+        const latestUsers = await fetchTable('users', mappers.user.fromDb, users);
+        if (latestUsers.length > 0) {
+          setUsers(latestUsers);
+          saveToStorage('users', latestUsers);
+          found = matchUser(latestUsers);
+        }
+      } catch {
+        // ignore
+      }
+    }
 
     if (!found || !found.active || !found.password) {
       return false;
