@@ -267,7 +267,7 @@ export const WhatsAppView: React.FC = () => {
                           </span>
                         )}
                       </div>
-                      <p className="text-[11px] text-[#8C6D53] mt-1 bg-[#FBF8F5] p-2 rounded-lg border border-[#E8DCCF]/60 max-w-2xl">
+                      <p className="text-[11px] text-[#8C6D53] mt-1 bg-[#FBF8F5] p-2 rounded-lg border border-[#E8DCCF]/60 max-w-2xl whitespace-pre-line">
                         "{msgText}"
                       </p>
                     </div>
@@ -370,7 +370,7 @@ export const WhatsAppView: React.FC = () => {
                           </span>
                         )}
                       </div>
-                      <p className="text-[11px] text-[#8C6D53] mt-1 bg-[#FBF8F5] p-2 rounded-lg border border-[#E8DCCF]/60 max-w-2xl">
+                      <p className="text-[11px] text-[#8C6D53] mt-1 bg-[#FBF8F5] p-2 rounded-lg border border-[#E8DCCF]/60 max-w-2xl whitespace-pre-line">
                         "{msgText}"
                       </p>
                     </div>
@@ -447,7 +447,7 @@ export const WhatsAppView: React.FC = () => {
                           ({student.guardianPhone || 'بدون رقم'})
                         </span>
                       </div>
-                      <p className="text-[11px] text-[#8C6D53] mt-1 bg-[#FBF8F5] p-2 rounded-lg border border-[#E8DCCF]/60 max-w-2xl">
+                      <p className="text-[11px] text-[#8C6D53] mt-1 bg-[#FBF8F5] p-2 rounded-lg border border-[#E8DCCF]/60 max-w-2xl whitespace-pre-line">
                         "{msgText}"
                       </p>
                     </div>
@@ -500,7 +500,7 @@ export const WhatsAppView: React.FC = () => {
                       <span className="text-[10px] text-[#8C6D53] font-normal tabular-nums dir-ltr">({log.phone})</span>
                       <span className="text-[10px] bg-[#F6EEE4] text-[#8C6D53] px-2 py-0.5 rounded font-bold">{log.type}</span>
                     </div>
-                    <p className="text-[11px] text-[#8C6D53] mt-1 line-clamp-2">{log.text}</p>
+                    <p className="text-[11px] text-[#8C6D53] mt-1 whitespace-pre-line">{log.text}</p>
                   </div>
                   <div className="text-left text-[#8C6D53] text-[11px] tabular-nums shrink-0">
                     {new Date(log.sentAt).toLocaleString('ar-EG')}
