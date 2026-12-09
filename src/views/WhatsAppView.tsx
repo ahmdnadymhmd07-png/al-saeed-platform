@@ -326,8 +326,15 @@ export const WhatsAppView: React.FC = () => {
                   l => l.studentId === att.studentId && l.sentAt.startsWith(selectedDate) && l.text.includes(selectedDate)
                 );
 
-                const rawReason = ((att as any).note || (att as any).reason || (att as any).excuse || '').trim();
-                const excuseClause = rawReason ? ` بعذر (${rawReason})` : '';
+                const rawReason = (
+                  att.excuseReason ||
+                  (att as any).excuse_reason ||
+                  (att as any).note ||
+                  (att as any).reason ||
+                  (att as any).excuse ||
+                  ''
+                ).trim();
+                const excuseClause = rawReason ? ` (سبب العذر: ${rawReason})` : '';
 
                 const defaultExcusedTpl =
                   'السلام عليكم ورحمة الله وبركاته، ولي أمر الطالب/ ـة {اسم_الطالب} الكريم، نحيطكم علماً بتسجيل غياب نجلكم بعذر اليوم {التاريخ} عن مجموعة {المجموعة} في {القسم} بـ{اسم_المدرسة}{تفاصيل_العذر}. تم قبول العذر، ونرجو المتابعة وحثه على استدراك ما فاته.';
