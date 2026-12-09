@@ -59,7 +59,8 @@ import {
   insertBatch,
   deleteRecord,
   processOfflineQueue,
-  getPendingSyncCount
+  getPendingSyncCount,
+  verifyStaffLoginRpc
 } from '../lib/supabaseSync';
 
 // سلم الصفوف الدراسية الموحد للترقية التلقائية في 1 سبتمبر
@@ -488,33 +489,45 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return false;
     }
 
-    const matchUser = (list: User[]) =>
-      list.find(u => {
-        const uName = (u.username || '').trim().toLowerCase();
-        const uPhone = (u.phone || '').trim();
-        const uPhoneNorm = normalizePhoneForMatch(uPhone);
-        return (
-          uName === trimmed ||
-          (uPhone !== '' && uPhone === rawInput) ||
-          (normalizedInputPhone !== '' && uPhoneNorm === normalizedInputPhone)
-        );
-      });
-
-    let found = matchUser(users);
-
-    // إذا لم يُعثر عليه محلياً، نجلب أحدث قائمة مستخدمين من Supabase مباشرة
-    if (!found) {
-      try {
-        const latestUsers = await fetchTable('users', mappers.user.fromDb, users);
-        if (latestUsers.length > 0) {
-          setUsers(latestUsers);
-          saveToStorage('users', latestUsers);
-          found = matchUser(latestUsers);
-        }
-      } catch {
-        // ignore
+    // 1) التحقق عبر سيرفر Supabase RPC (الأولوية الأساسية لأن عمود password محمي ولا يُحمَّل للمتصفح)
+    try {
+      const rpcUser = await verifyStaffLoginRpc(rawInput, trimmedPass);
+      if (rpcUser && rpcUser.active) {
+        setUsers(prev => {
+          const exists = prev.some(u => u.id === rpcUser.id);
+          const next = exists ? prev.map(u => (u.id === rpcUser.id ? { ...u, ...rpcUser } : u)) : [...prev, rpcUser];
+          saveToStorage('users', next);
+          return next;
+        });
+        localStorage.setItem(AUTH_KEY, rpcUser.id);
+        window.location.reload();
+        return true;
       }
+
+      // لو الإدخال رقم موبايل بصيغة مختلفة، نجرب الصيغة الموحدة 01xxxxxxxxx مع السيرفر
+      if (normalizedInputPhone && normalizedInputPhone !== rawInput) {
+        const rpcUserNorm = await verifyStaffLoginRpc(normalizedInputPhone, trimmedPass);
+        if (rpcUserNorm && rpcUserNorm.active) {
+          localStorage.setItem(AUTH_KEY, rpcUserNorm.id);
+          window.location.reload();
+          return true;
+        }
+      }
+    } catch {
+      // في حالة عدم توفر الإنترنت ننتقل للتحقق المحلي أدناه
     }
+
+    // 2) التحقق المحلي الاحتياطي (في حالة العمل أوفلاين أو وجود كلمة المرور محلياً)
+    const found = users.find(u => {
+      const uName = (u.username || '').trim().toLowerCase();
+      const uPhone = (u.phone || '').trim();
+      const uPhoneNorm = normalizePhoneForMatch(uPhone);
+      return (
+        uName === trimmed ||
+        (uPhone !== '' && uPhone === rawInput) ||
+        (normalizedInputPhone !== '' && uPhoneNorm === normalizedInputPhone)
+      );
+    });
 
     if (!found || !found.active || !found.password) {
       return false;
