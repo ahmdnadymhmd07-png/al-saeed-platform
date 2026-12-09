@@ -64,10 +64,9 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ on
 
   const [selectedDeptId, setSelectedDeptId] = useState<string>('tahfeez');
   const [selectedDate, setSelectedDate] = useState<string>(new Date().toISOString().slice(0, 10));
-  const [filterByDay, setFilterByDay] = useState<boolean>(true); // تفعيل الفلترة حسب اليوم تلقائياً
+  const [filterByDay, setFilterByDay] = useState<boolean>(true);
   const [selectedGroupId, setSelectedGroupId] = useState<string>('');
    
-  // Local attendance state for current sheet
   const [attendanceSheet, setAttendanceSheet] = useState<Record<string, { 
     status: AttendanceStatus; 
     excuseReason?: string;
@@ -76,7 +75,6 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ on
   const [tempExcuseReason, setTempExcuseReason] = useState<string>('');
   const [saveSuccessNotice, setSaveSuccessNotice] = useState<string | null>(null);
 
-  // اسم اليوم العربي للتاريخ المختار للعرض التوضيحي
   const selectedDayArabicName = useMemo(() => {
     const [y, m, d] = selectedDate.split('-').map(Number);
     if (!y || !m || !d) return '';
@@ -85,50 +83,53 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ on
     return dayNames[dateObj.getDay()];
   }, [selectedDate]);
 
-  // Filter groups by department, branch, AND selected day of week
+  // دالة مساعدة لجلب الطلاب المنتظمين فقط في مجموعة معينة
+  const getActiveStudentsForGroup = React.useCallback((group: typeof groups[number]) => {
+    return students.filter(s => {
+      if (s.status !== 'active') return false;
+      if (group.departmentId === 'tahfeez') return s.tahfeezGroupId === group.id;
+      if (group.departmentId === 'tarbawi') return s.tarbawiGroupId === group.id;
+      return false;
+    });
+  }, [students]);
+
+  // إظهار المجموعات النشطة التي تحتوي على طلاب منتظمين (active) فقط
   const availableGroups = useMemo(() => {
     return groups.filter(g => {
+      if (g.active === false) return false;
       if (g.departmentId !== selectedDeptId) return false;
       if (selectedBranchId !== 'all' && g.branchId !== selectedBranchId) return false;
       if (filterByDay && !checkGroupMatchesDate(g.days, selectedDate)) return false;
-      return true;
+      return getActiveStudentsForGroup(g).length > 0;
     });
-  }, [groups, selectedDeptId, selectedBranchId, filterByDay, selectedDate]);
+  }, [groups, selectedDeptId, selectedBranchId, filterByDay, selectedDate, getActiveStudentsForGroup]);
 
-  // خيارات الحلقات / المجموعات للقائمة القابلة للبحث السريع
   const groupSelectOptions: SearchableSelectOption[] = useMemo(() => {
     return availableGroups.map((g) => {
       const teacherName = teachers.find((t) => t.id === g.teacherId)?.fullName;
+      const activeCount = getActiveStudentsForGroup(g).length;
       return {
         value: g.id,
         label: g.name,
         subLabel: teacherName
-          ? `المعلم: ${teacherName} • ${g.days.join('، ')}`
-          : g.days.join('، ')
+          ? `المعلم: ${teacherName} • ${g.days.join('، ')} (${activeCount} منتظم)`
+          : `${g.days.join('، ')} (${activeCount} منتظم)`
       };
     });
-  }, [availableGroups, teachers]);
+  }, [availableGroups, teachers, getActiveStudentsForGroup]);
 
-  // Keep group selection synced automatically when date/dept/branch changes
   const activeGroup = useMemo(() => {
     return availableGroups.find(g => g.id === selectedGroupId) || availableGroups[0];
   }, [availableGroups, selectedGroupId]);
 
   const activeTeacher = teachers.find(t => t.id === activeGroup?.teacherId);
 
-  // Group Students: enrolled in this group
+  // طلاب المجموعة المنتظمون فقط
   const groupStudents = useMemo(() => {
     if (!activeGroup) return [];
-    return students.filter(s => {
-      if (s.status === 'suspended') return false; 
-      if (s.status === 'left') return false;
-      if (activeGroup.departmentId === 'tahfeez') return s.tahfeezGroupId === activeGroup.id;
-      if (activeGroup.departmentId === 'tarbawi') return s.tarbawiGroupId === activeGroup.id;
-      return false;
-    });
-  }, [students, activeGroup]);
+    return getActiveStudentsForGroup(activeGroup);
+  }, [activeGroup, getActiveStudentsForGroup]);
 
-  // Load existing attendance for this date & group, or initialize default
   React.useEffect(() => {
     if (!activeGroup) return;
     const initialMap: Record<string, { 
@@ -157,13 +158,11 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ on
     setSaveSuccessNotice(null);
   }, [activeGroup, selectedDate, groupStudents, studentAttendance]);
 
-  // Check if date matches group scheduled days
   const isScheduledDay = useMemo(() => {
     if (!activeGroup) return true;
     return checkGroupMatchesDate(activeGroup.days, selectedDate);
   }, [activeGroup, selectedDate]);
 
-  // Set single student status
   const handleSetStatus = (studentId: string, status: AttendanceStatus) => {
     if (status === 'excused') {
       setActiveExcuseStudentId(studentId);
@@ -180,7 +179,6 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ on
     }
   };
 
-  // Confirm Excuse
   const handleConfirmExcuse = () => {
     if (!activeExcuseStudentId) return;
     setAttendanceSheet(prev => ({
@@ -194,7 +192,6 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ on
     setActiveExcuseStudentId(null);
   };
 
-  // Mark All Present
   const handleMarkAllPresent = () => {
     const updated: Record<string, { status: AttendanceStatus; excuseReason?: string }> = {};
     groupStudents.forEach(s => {
@@ -205,7 +202,6 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ on
     setAttendanceSheet(updated);
   };
 
-  // Save Attendance
   const handleSaveAttendance = () => {
     if (!activeGroup) return;
 
@@ -235,7 +231,7 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ on
           <div>
             <h2 className="text-base font-bold text-[#4A2F18]">دفتر تحضير الطلاب</h2>
             <p className="text-xs text-[#8C6D53]">
-              رصد الحضور والغياب اليومي للطلاب، والربط المباشر بلائحة الانضباط
+              رصد الحضور والغياب اليومي للطلاب المنتظمين، والربط المباشر بلائحة الانضباط
             </p>
           </div>
 
@@ -260,7 +256,6 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ on
         {/* Filter Selectors Row */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           
-          {/* Date Choice (أولاً ليحدد اليوم) */}
           <div>
             <div className="flex items-center justify-between mb-1">
               <label className="block text-xs font-bold text-[#4A2F18]">
@@ -286,7 +281,6 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ on
             </div>
           </div>
 
-          {/* Department Choice */}
           <div>
             <label className="block text-xs font-bold text-[#4A2F18] mb-1">القسم</label>
             <select
@@ -303,7 +297,6 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ on
             </select>
           </div>
 
-          {/* Group Choice (Searchable & Filtered by Day) */}
           <div>
             <div className="flex items-center justify-between mb-1">
               <label className="block text-xs font-bold text-[#4A2F18]">الحلقة / المجموعة</label>
@@ -317,7 +310,7 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ on
               onChange={setSelectedGroupId}
               placeholder={
                 availableGroups.length === 0
-                  ? `لا توجد حلقات يوم ${selectedDayArabicName}`
+                  ? `لا توجد حلقات نشطة يوم ${selectedDayArabicName}`
                   : 'اختر الحلقة أو المجموعة...'
               }
               searchPlaceholder="ابحث باسم الحلقة أو المعلم..."
@@ -335,7 +328,7 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ on
               <span>المعلم المشرف: <strong className="text-[#8C6D53]">{activeTeacher?.fullName || 'غير محدد'}</strong></span>
               <span>أيام الانعقاد: <strong className="text-[#8C6D53]">{activeGroup.days.join('، ')}</strong></span>
               <span>الموعد: <strong className="text-[#8C6D53]">{activeGroup.startTime} – {activeGroup.endTime}</strong></span>
-              <span>عدد المقيدين: <strong className="text-[#8C6D53] tabular-nums">{groupStudents.length} طالب</strong></span>
+              <span>عدد المنتظمين: <strong className="text-[#8C6D53] tabular-nums">{groupStudents.length} طالب</strong></span>
             </div>
 
             {!isScheduledDay ? (
@@ -376,7 +369,7 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ on
       {/* Student Attendance List */}
       <div className="bg-[#FFFFFF] rounded-2xl border border-[#E8DCCF] overflow-hidden shadow-2xs">
         <div className="p-4 bg-[#F6EEE4] border-b border-[#E8DCCF] flex items-center justify-between">
-          <h3 className="text-xs font-bold text-[#4A2F18]">قائمة الطلاب للتحضير الفوري</h3>
+          <h3 className="text-xs font-bold text-[#4A2F18]">قائمة الطلاب المنتظمين للتحضير الفوري</h3>
           <span className="text-[11px] text-[#8C6D53]">
             الحاضر يكتسب +1 نقطة • الغياب يحسب في العداد الشهري
           </span>
@@ -389,7 +382,7 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ on
                 <BookOpen className="w-6 h-6" />
               </div>
               <p className="font-bold text-[#4A2F18] text-sm">
-                لا توجد حلقات مجدولة في هذا القسم ليوم {selectedDayArabicName}
+                لا توجد حلقات بها طلاب منتظمون في هذا القسم ليوم {selectedDayArabicName}
               </p>
               {filterByDay && (
                 <button
@@ -403,7 +396,7 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ on
             </div>
           ) : groupStudents.length === 0 ? (
             <div className="p-8 text-center text-xs text-[#8C6D53]">
-              لا يوجد طلاب مسجلون في هذه الحلقة حالياً. يمكنك تسكين الطلاب في الحلقة من تبويب (الطلاب والتقديم).
+              لا يوجد طلاب منتظمون مسجلون في هذه الحلقة حالياً.
             </div>
           ) : (
             groupStudents.map((student, idx) => {
@@ -505,7 +498,7 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ on
               تسجيل عذر غياب قهري (شرط الالتحاق 3)
             </h3>
             <p className="text-xs text-[#8C6D53]">
-              وفق شروط الالتحاق: "لا غياب إلا لعذر قهري مع بيان العذر". يرجى توثيق سبب الغذر المعتمد:
+              وفق شروط الالتحاق: "لا غياب إلا لعذر قهري مع بيان العذر". يرجى توثيق سبب العذر المعتمد:
             </p>
             <textarea
               rows={3}
