@@ -13,12 +13,25 @@ import {
   MessageSquare,
   Sparkles,
   BookOpen,
-  CalendarCheck
+  CalendarCheck,
+  Search
 } from 'lucide-react';
 
 interface StudentAttendanceViewProps {
   onNavigateToWhatsApp?: () => void;
 }
+
+// دالة مساعدة لتطبيع النص العربي لتسهيل البحث (أ/إ/آ -> ا، ى -> ي، ة -> ه)
+const normalizeArabicSearch = (text: string): string => {
+  return String(text || '')
+    .toLowerCase()
+    .replace(/[\u064B-\u0652]/g, '')
+    .replace(/[أإآ]/g, 'ا')
+    .replace(/ى/g, 'ي')
+    .replace(/ة/g, 'ه')
+    .replace(/\s+/g, ' ')
+    .trim();
+};
 
 // دالة مساعدة للتحقق هل المجموعة تنعقد في التاريخ المحدد أم لا
 const checkGroupMatchesDate = (daysInput: string[] | string | undefined, dateStr: string): boolean => {
@@ -66,6 +79,7 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ on
   const [selectedDate, setSelectedDate] = useState<string>(new Date().toISOString().slice(0, 10));
   const [filterByDay, setFilterByDay] = useState<boolean>(true);
   const [selectedGroupId, setSelectedGroupId] = useState<string>('');
+  const [studentSearchQuery, setStudentSearchQuery] = useState<string>('');
    
   const [attendanceSheet, setAttendanceSheet] = useState<Record<string, { 
     status: AttendanceStatus; 
@@ -129,6 +143,22 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ on
     if (!activeGroup) return [];
     return getActiveStudentsForGroup(activeGroup);
   }, [activeGroup, getActiveStudentsForGroup]);
+
+  // تصفية طلاب الحلقة المعروضين بناءً على شريط البحث
+  const filteredGroupStudents = useMemo(() => {
+    const q = normalizeArabicSearch(studentSearchQuery);
+    if (!q) return groupStudents;
+    return groupStudents.filter(s => {
+      const nameNorm = normalizeArabicSearch(s.fullName);
+      const gradeNorm = normalizeArabicSearch(s.grade || '');
+      const phone = String(s.guardianPhone || '').trim();
+      return nameNorm.includes(q) || gradeNorm.includes(q) || phone.includes(q);
+    });
+  }, [groupStudents, studentSearchQuery]);
+
+  React.useEffect(() => {
+    setStudentSearchQuery('');
+  }, [activeGroup?.id, selectedDeptId]);
 
   React.useEffect(() => {
     if (!activeGroup) return;
@@ -368,12 +398,52 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ on
 
       {/* Student Attendance List */}
       <div className="bg-[#FFFFFF] rounded-2xl border border-[#E8DCCF] overflow-hidden shadow-2xs">
-        <div className="p-4 bg-[#F6EEE4] border-b border-[#E8DCCF] flex items-center justify-between">
-          <h3 className="text-xs font-bold text-[#4A2F18]">قائمة الطلاب المنتظمين للتحضير الفوري</h3>
-          <span className="text-[11px] text-[#8C6D53]">
-            الحاضر يكتسب +1 نقطة • الغياب يحسب في العداد الشهري
-          </span>
+        <div className="p-4 bg-[#F6EEE4] border-b border-[#E8DCCF] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h3 className="text-xs font-bold text-[#4A2F18]">قائمة الطلاب المنتظمين للتحضير الفوري</h3>
+            <span className="text-[11px] text-[#8C6D53]">
+              الحاضر يكتسب +1 نقطة • الغياب يحسب في العداد الشهري
+            </span>
+          </div>
+
+          {activeGroup && groupStudents.length > 0 && (
+            <div className="relative w-full sm:w-72">
+              <Search className="w-3.5 h-3.5 text-[#8C6D53] absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={studentSearchQuery}
+                onChange={(e) => setStudentSearchQuery(e.target.value)}
+                placeholder="ابحث باسم الطالب أو رقم الهاتف..."
+                className="w-full pr-8 pl-8 py-1.5 text-xs rounded-xl border border-[#E8DCCF] bg-[#FFFFFF] text-[#4A2F18] placeholder-[#8C6D53]/70 font-semibold focus:border-[#B9895B] focus:outline-hidden transition"
+              />
+              {studentSearchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setStudentSearchQuery('')}
+                  title="مسح البحث"
+                  className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[#8C6D53] hover:text-[#4A2F18] cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+          )}
         </div>
+
+        {studentSearchQuery.trim() !== '' && activeGroup && groupStudents.length > 0 && (
+          <div className="px-4 py-2 bg-[#FBF8F5] border-b border-[#E8DCCF] flex items-center justify-between text-[11px] text-[#8C6D53]">
+            <span>
+              نتائج البحث: <strong className="text-[#4A2F18] tabular-nums">{filteredGroupStudents.length}</strong> من أصل <strong className="text-[#4A2F18] tabular-nums">{groupStudents.length}</strong> طالب
+            </span>
+            <button
+              type="button"
+              onClick={() => setStudentSearchQuery('')}
+              className="text-[#B9895B] hover:text-[#4A2F18] font-bold cursor-pointer"
+            >
+              إظهار كل الطلاب
+            </button>
+          </div>
+        )}
 
         <div className="divide-y divide-[#E8DCCF]">
           {!activeGroup ? (
@@ -398,8 +468,22 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ on
             <div className="p-8 text-center text-xs text-[#8C6D53]">
               لا يوجد طلاب منتظمون مسجلون في هذه الحلقة حالياً.
             </div>
+          ) : filteredGroupStudents.length === 0 ? (
+            <div className="p-8 text-center text-xs text-[#8C6D53] space-y-2">
+              <p className="font-bold text-[#4A2F18]">
+                لا يوجد طالب مطابق لعبارة البحث "{studentSearchQuery}" في هذه الحلقة.
+              </p>
+              <button
+                type="button"
+                onClick={() => setStudentSearchQuery('')}
+                className="px-3.5 py-1.5 bg-[#F6EEE4] hover:bg-[#EADDCF] text-[#4A2F18] rounded-lg font-bold transition cursor-pointer"
+              >
+                مسح البحث وعرض القائمة كاملة
+              </button>
+            </div>
           ) : (
-            groupStudents.map((student, idx) => {
+            filteredGroupStudents.map((student) => {
+              const originalIndex = groupStudents.findIndex(s => s.id === student.id);
               const currentStatus = attendanceSheet[student.id]?.status || 'present';
               const excuseReason = attendanceSheet[student.id]?.excuseReason;
               const absenceCount = getStudentAbsenceCountThisMonth(student.id);
@@ -410,7 +494,7 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ on
                   
                   <div className="flex items-center gap-3">
                     <span className="w-6 h-6 rounded-full bg-[#F6EEE4] text-[#4A2F18] font-bold text-[11px] flex items-center justify-center shrink-0 tabular-nums">
-                      {idx + 1}
+                      {originalIndex + 1}
                     </span>
                     <div>
                       <div className="flex items-center gap-2">
