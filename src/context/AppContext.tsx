@@ -489,7 +489,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return false;
     }
 
-    // 1) التحقق عبر سيرفر Supabase RPC (الأولوية الأساسية لأن عمود password محمي ولا يُحمَّل للمتصفح)
+    // 1) التحقق عبر سيرفر Supabase RPC (الأولوية الأساسية لأن عمود password محمي ولا يُحمَّل للمتصفح)
     try {
       const rpcUser = await verifyStaffLoginRpc(rawInput, trimmedPass);
       if (rpcUser && rpcUser.active) {
@@ -1038,6 +1038,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const currentMonth = records[0]?.date.slice(0, 7) || now.slice(0, 7);
     const affectedAttendance: StudentAttendance[] = [];
     const pointsToAward: PointsEntry[] = [];
+    const pointsToRemoveIds: string[] = [];
 
     setStudentAttendance(prev => {
       const updated = [...prev];
@@ -1048,7 +1049,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           a.date === rec.date
         );
         const recordEntry: StudentAttendance = {
-          id: existingIdx >= 0 ? updated[existingIdx].id : 'att_' + Date.now() + Math.random().toString(36).substring(2, 5),
+          id: existingIdx >= 0 ? updated[existingIdx].id : `att_${rec.studentId}_${rec.departmentId}_${rec.date}`,
           branchId: selectedBranchId === 'all' ? (students.find(s => s.id === rec.studentId)?.branchId || 'b1') : selectedBranchId,
           studentId: rec.studentId,
           departmentId: rec.departmentId,
@@ -1073,21 +1074,49 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       insertBatch('student_attendance', affectedAttendance.map(mappers.studentAttendance.toDb));
     }
 
-    records.filter(r => r.status === 'present').forEach(rec => {
-      const pointEntry: PointsEntry = {
-        id: 'pt_' + Date.now() + Math.random().toString(36).substring(2, 5),
-        studentId: rec.studentId,
-        departmentId: rec.departmentId,
-        points: 1,
-        reason: 'attendance',
-        date: rec.date
-      };
-      pointsToAward.push(pointEntry);
+    // منح نقطة حضور واحدة فقط لكل طالب في اليوم/القسم، وسحبها تلقائياً عند تغيير الحالة إلى غائب أو بعذر
+    records.forEach(rec => {
+      const deterministicPointId = `pt_${rec.studentId}_${rec.departmentId}_${rec.date}`;
+      const existingPointsForDay = pointsLedger.filter(
+        p =>
+          p.id === deterministicPointId ||
+          (p.studentId === rec.studentId &&
+            p.departmentId === rec.departmentId &&
+            p.date === rec.date &&
+            p.reason === 'attendance')
+      );
+
+      if (rec.status === 'present') {
+        if (existingPointsForDay.length === 0) {
+          pointsToAward.push({
+            id: deterministicPointId,
+            studentId: rec.studentId,
+            departmentId: rec.departmentId,
+            points: 1,
+            reason: 'attendance',
+            date: rec.date
+          });
+        }
+      } else if (existingPointsForDay.length > 0) {
+        existingPointsForDay.forEach(p => pointsToRemoveIds.push(p.id));
+      }
     });
 
-    if (pointsToAward.length > 0) {
-      setPointsLedger(prev => [...prev, ...pointsToAward]);
-      insertBatch('points_ledger', pointsToAward.map(mappers.pointsLedger.toDb));
+    if (pointsToAward.length > 0 || pointsToRemoveIds.length > 0) {
+      setPointsLedger(prev => {
+        const filtered =
+          pointsToRemoveIds.length > 0
+            ? prev.filter(p => !pointsToRemoveIds.includes(p.id))
+            : prev;
+        return [...filtered, ...pointsToAward];
+      });
+
+      if (pointsToAward.length > 0) {
+        insertBatch('points_ledger', pointsToAward.map(mappers.pointsLedger.toDb));
+      }
+      pointsToRemoveIds.forEach(ptId => {
+        deleteRecord('points_ledger', ptId);
+      });
     }
 
     records.forEach(rec => {
