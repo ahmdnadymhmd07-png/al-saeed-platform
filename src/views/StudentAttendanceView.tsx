@@ -1,6 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { useApp } from '../context/AppContext';
-import { AttendanceStatus } from '../types';
+import { AttendanceStatus, Student } from '../types';
 import { SearchableSelect, SearchableSelectOption } from './StudentsView';
 import { 
   Check, 
@@ -14,7 +14,10 @@ import {
   Sparkles,
   BookOpen,
   CalendarCheck,
-  Search
+  Search,
+  Users,
+  BellRing,
+  Zap
 } from 'lucide-react';
 
 interface StudentAttendanceViewProps {
@@ -72,22 +75,30 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ on
     saveStudentAttendanceBatch, 
     getStudentAbsenceCountThisMonth,
     checkStudentBan,
-    selectedBranchId
+    selectedBranchId,
+    settings
   } = useApp();
 
   const [selectedDeptId, setSelectedDeptId] = useState<string>('tahfeez');
   const [selectedDate, setSelectedDate] = useState<string>(new Date().toISOString().slice(0, 10));
   const [filterByDay, setFilterByDay] = useState<boolean>(true);
   const [selectedGroupId, setSelectedGroupId] = useState<string>('');
+  
+  // بحث داخل الحلقة الحالية
   const [studentSearchQuery, setStudentSearchQuery] = useState<string>('');
+  // بحث عام على مستوى كل الطلاب (غير مقيد بمجموعة)
+  const [globalStudentSearch, setGlobalStudentSearch] = useState<string>('');
    
   const [attendanceSheet, setAttendanceSheet] = useState<Record<string, { 
     status: AttendanceStatus; 
     excuseReason?: string;
   }>>({});
   const [activeExcuseStudentId, setActiveExcuseStudentId] = useState<string | null>(null);
+  const [activeExcuseOverrideGroup, setActiveExcuseOverrideGroup] = useState<{ departmentId: string; groupId: string } | null>(null);
   const [tempExcuseReason, setTempExcuseReason] = useState<string>('');
   const [saveSuccessNotice, setSaveSuccessNotice] = useState<string | null>(null);
+
+  const level1Threshold = settings?.absenceThresholds?.level1 || 6;
 
   const selectedDayArabicName = useMemo(() => {
     const [y, m, d] = selectedDate.split('-').map(Number);
@@ -106,6 +117,22 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ on
       return false;
     });
   }, [students]);
+
+  // نتائج البحث العام (غير مقيد بمجموعة — يبحث في كل الطلاب المنتظمين في الفرع/المنصة)
+  const globalSearchResults = useMemo(() => {
+    const q = normalizeArabicSearch(globalStudentSearch);
+    if (q.length < 2) return [];
+    return students
+      .filter(s => {
+        if (s.status !== 'active') return false;
+        if (selectedBranchId !== 'all' && s.branchId !== selectedBranchId) return false;
+        const nameNorm = normalizeArabicSearch(s.fullName);
+        const phone = String(s.guardianPhone || '').trim();
+        const gradeNorm = normalizeArabicSearch(s.grade || '');
+        return nameNorm.includes(q) || phone.includes(q) || gradeNorm.includes(q);
+      })
+      .slice(0, 12);
+  }, [students, globalStudentSearch, selectedBranchId]);
 
   // إظهار المجموعات النشطة التي تحتوي على طلاب منتظمين (active) فقط
   const availableGroups = useMemo(() => {
@@ -144,7 +171,7 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ on
     return getActiveStudentsForGroup(activeGroup);
   }, [activeGroup, getActiveStudentsForGroup]);
 
-  // تصفية طلاب الحلقة المعروضين بناءً على شريط البحث
+  // تصفية طلاب الحلقة المعروضين بناءً على شريط البحث الداخلي
   const filteredGroupStudents = useMemo(() => {
     const q = normalizeArabicSearch(studentSearchQuery);
     if (!q) return groupStudents;
@@ -155,6 +182,25 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ on
       return nameNorm.includes(q) || gradeNorm.includes(q) || phone.includes(q);
     });
   }, [groupStudents, studentSearchQuery]);
+
+  // شريط الملخص اللحظي للحلقة الحالية (حاضر / غائب / بعذر)
+  const liveSummary = useMemo(() => {
+    let present = 0;
+    let absent = 0;
+    let excused = 0;
+    groupStudents.forEach(s => {
+      const st = attendanceSheet[s.id]?.status || 'present';
+      if (st === 'absent') absent++;
+      else if (st === 'excused') excused++;
+      else present++;
+    });
+    return {
+      total: groupStudents.length,
+      present,
+      absent,
+      excused
+    };
+  }, [groupStudents, attendanceSheet]);
 
   React.useEffect(() => {
     setStudentSearchQuery('');
@@ -185,7 +231,6 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ on
       }
     });
     setAttendanceSheet(initialMap);
-    setSaveSuccessNotice(null);
   }, [activeGroup, selectedDate, groupStudents, studentAttendance]);
 
   const isScheduledDay = useMemo(() => {
@@ -193,9 +238,57 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ on
     return checkGroupMatchesDate(activeGroup.days, selectedDate);
   }, [activeGroup, selectedDate]);
 
-  const handleSetStatus = (studentId: string, status: AttendanceStatus) => {
+  // حفظ فوري وتلقائي لطالب واحد عند الضغط على حاضر / غائب / غائب بعذر
+  const persistSingleStudentStatus = (
+    studentObj: Student,
+    status: AttendanceStatus,
+    excuseReason?: string,
+    overrideTarget?: { departmentId: string; groupId: string }
+  ) => {
+    const targetDeptId = overrideTarget?.departmentId || activeGroup?.departmentId || selectedDeptId;
+    const targetGroupId =
+      overrideTarget?.groupId ||
+      activeGroup?.id ||
+      (targetDeptId === 'tarbawi' ? studentObj.tarbawiGroupId : studentObj.tahfeezGroupId);
+
+    if (!targetGroupId) return;
+
+    saveStudentAttendanceBatch([
+      {
+        studentId: studentObj.id,
+        departmentId: targetDeptId,
+        groupId: targetGroupId,
+        date: selectedDate,
+        status,
+        excuseReason
+      }
+    ]);
+
+    const statusLabel =
+      status === 'absent'
+        ? 'غائب'
+        : status === 'excused'
+        ? 'غائب بعذر'
+        : 'حاضر';
+
+    setSaveSuccessNotice(
+      `تم الحفظ التلقائي: (${studentObj.fullName}) — ${statusLabel}${
+        status !== 'present' ? ' • جاهز الآن للإرسال في رسائل واتساب' : ''
+      }`
+    );
+  };
+
+  const handleSetStatus = (
+    studentId: string,
+    status: AttendanceStatus,
+    overrideTarget?: { departmentId: string; groupId: string }
+  ) => {
+    const targetStudent = students.find(s => s.id === studentId);
+    if (!targetStudent) return;
+
     if (status === 'excused') {
       setActiveExcuseStudentId(studentId);
+      setActiveExcuseOverrideGroup(overrideTarget || null);
       setTempExcuseReason(attendanceSheet[studentId]?.excuseReason || 'عذر قهري مرضي مع إفادة ولي الأمر');
     } else {
       setAttendanceSheet(prev => ({
@@ -206,20 +299,35 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ on
           excuseReason: undefined 
         }
       }));
+      persistSingleStudentStatus(targetStudent, status, undefined, overrideTarget);
     }
   };
 
   const handleConfirmExcuse = () => {
     if (!activeExcuseStudentId) return;
+    const targetStudent = students.find(s => s.id === activeExcuseStudentId);
+    const finalReason = tempExcuseReason.trim() || 'عذر قهري';
+
     setAttendanceSheet(prev => ({
       ...prev,
       [activeExcuseStudentId]: { 
         ...(prev[activeExcuseStudentId] || { status: 'excused' }), 
         status: 'excused', 
-        excuseReason: tempExcuseReason.trim() || 'عذر قهري' 
+        excuseReason: finalReason
       }
     }));
+
+    if (targetStudent) {
+      persistSingleStudentStatus(
+        targetStudent,
+        'excused',
+        finalReason,
+        activeExcuseOverrideGroup || undefined
+      );
+    }
+
     setActiveExcuseStudentId(null);
+    setActiveExcuseOverrideGroup(null);
   };
 
   const handleMarkAllPresent = () => {
@@ -248,7 +356,44 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ on
     });
 
     saveStudentAttendanceBatch(records);
-    setSaveSuccessNotice('تم حفظ تحضير الحلقة بنجاح! احتسبت النقاط وحُدث عداد الغياب.');
+    setSaveSuccessNotice('تم حفظ تحضير الحلقة بالكامل بنجاح! احتسبت النقاط وحُدث عداد الغياب.');
+  };
+
+  // الانتقال المباشر لحلقة الطالب عند اختياره من البحث العام
+  const handleJumpToStudentGroup = (student: Student) => {
+    const targetGroupId =
+      selectedDeptId === 'tarbawi' ? student.tarbawiGroupId : student.tahfeezGroupId;
+    if (!targetGroupId) return;
+    setFilterByDay(false);
+    setSelectedGroupId(targetGroupId);
+    setStudentSearchQuery(student.fullName);
+    setGlobalStudentSearch('');
+  };
+
+  // دالة عرض شارة الاقتراب من الاستدعاء (4 أو 5 غيابات)
+  const renderNearRecallBadge = (absenceCount: number, isBanned: boolean) => {
+    if (isBanned || absenceCount >= level1Threshold) return null;
+    const remainingToRecall = level1Threshold - absenceCount;
+
+    if (remainingToRecall === 1) {
+      return (
+        <span className="inline-flex items-center gap-1 text-[10px] bg-orange-100 text-orange-900 border border-orange-300 px-2 py-0.5 rounded-md font-extrabold animate-pulse">
+          <BellRing className="w-3 h-3 text-orange-600" />
+          باقي غياب واحد على الاستدعاء ({absenceCount}/{level1Threshold})
+        </span>
+      );
+    }
+
+    if (remainingToRecall === 2) {
+      return (
+        <span className="inline-flex items-center gap-1 text-[10px] bg-amber-100 text-amber-900 border border-amber-300 px-2 py-0.5 rounded-md font-bold">
+          <AlertTriangle className="w-3 h-3 text-amber-600" />
+          مقترب من الاستدعاء ({absenceCount}/{level1Threshold})
+        </span>
+      );
+    }
+
+    return null;
   };
 
   return (
@@ -259,9 +404,15 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ on
         
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border-b border-[#E8DCCF] pb-4">
           <div>
-            <h2 className="text-base font-bold text-[#4A2F18]">دفتر تحضير الطلاب</h2>
+            <div className="flex items-center gap-2">
+              <h2 className="text-base font-bold text-[#4A2F18]">دفتر تحضير الطلاب</h2>
+              <span className="inline-flex items-center gap-1 text-[10px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200 px-2 py-0.5 rounded-full">
+                <Zap className="w-3 h-3 text-emerald-600" />
+                حفظ تلقائي فوري للغياب
+              </span>
+            </div>
             <p className="text-xs text-[#8C6D53]">
-              رصد الحضور والغياب اليومي للطلاب المنتظمين، والربط المباشر بلائحة الانضباط
+              رصد الحضور والغياب اليومي للطلاب المنتظمين، ويظهر الغياب فوراً في تبويب رسائل واتساب بمجرد الضغط
             </p>
           </div>
 
@@ -351,10 +502,173 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ on
 
         </div>
 
+        {/* Global Student Search Bar (Across ALL Groups) */}
+        <div className="pt-3 border-t border-[#E8DCCF]">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-1.5">
+            <label className="flex items-center gap-1.5 text-xs font-bold text-[#4A2F18]">
+              <Users className="w-3.5 h-3.5 text-[#B9895B]" />
+              <span>بحث سريع شامل عن أي طالب (في جميع الحلقات دون التقيد بمجموعة)</span>
+            </label>
+            {globalStudentSearch.trim().length >= 2 && (
+              <span className="text-[11px] font-bold text-[#8C6D53]">
+                النتائج المطابقة: <strong className="text-[#4A2F18]">{globalSearchResults.length}</strong>
+              </span>
+            )}
+          </div>
+
+          <div className="relative">
+            <Search className="w-4 h-4 text-[#8C6D53] absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              value={globalStudentSearch}
+              onChange={(e) => setGlobalStudentSearch(e.target.value)}
+              placeholder="اكتب اسم أي طالب أو رقم هاتف ولي الأمر للوصول إليه ورصد غيابه فوراً من أي حلقة..."
+              className="w-full pr-10 pl-9 py-2.5 text-xs rounded-xl border border-[#D8C3AE] bg-[#FAF6F0] text-[#4A2F18] placeholder-[#8C6D53]/80 font-bold focus:border-[#4A2F18] focus:bg-white focus:outline-hidden transition"
+            />
+            {globalStudentSearch && (
+              <button
+                type="button"
+                onClick={() => setGlobalStudentSearch('')}
+                title="مسح البحث الشامل"
+                className="absolute left-3 top-1/2 -translate-y-1/2 text-[#8C6D53] hover:text-[#4A2F18] cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            )}
+          </div>
+
+          {/* Global Search Instant Results Drawer */}
+          {globalStudentSearch.trim().length >= 2 && (
+            <div className="mt-2 bg-[#FAF6F0] border border-[#D8C3AE] rounded-xl divide-y divide-[#E8DCCF] max-h-80 overflow-y-auto shadow-sm">
+              {globalSearchResults.length === 0 ? (
+                <div className="p-4 text-center text-xs text-[#8C6D53] font-semibold">
+                  لا يوجد طالب منتظم مطابق لـ "{globalStudentSearch}"
+                </div>
+              ) : (
+                globalSearchResults.map((stu) => {
+                  const targetGrpId =
+                    selectedDeptId === 'tarbawi' ? stu.tarbawiGroupId : stu.tahfeezGroupId;
+                  const targetGrp = groups.find(g => g.id === targetGrpId);
+                  const existingRec = studentAttendance.find(
+                    a =>
+                      a.studentId === stu.id &&
+                      a.departmentId === selectedDeptId &&
+                      a.date === selectedDate
+                  );
+                  const currentSt: AttendanceStatus =
+                    attendanceSheet[stu.id]?.status || existingRec?.status || 'present';
+                  const absCount = getStudentAbsenceCountThisMonth(stu.id);
+                  const ban = checkStudentBan(stu.id);
+
+                  return (
+                    <div
+                      key={stu.id}
+                      className="p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-[#F4EBE0] transition"
+                    >
+                      <div className="space-y-0.5">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-extrabold text-xs text-[#4A2F18]">{stu.fullName}</span>
+                          <span className="text-[10px] bg-[#E8DCCF]/70 text-[#4A2F18] px-2 py-0.5 rounded font-bold">
+                            {targetGrp ? `حلقة: ${targetGrp.name}` : 'بدون حلقة محددة في هذا القسم'}
+                          </span>
+                          {ban.isBanned && (
+                            <span className="flex items-center gap-1 text-[10px] bg-red-100 text-red-800 px-2 py-0.5 rounded font-bold">
+                              <ShieldAlert className="w-3 h-3 text-red-600" />
+                              ممنوع من الدخول
+                            </span>
+                          )}
+                          {renderNearRecallBadge(absCount, ban.isBanned)}
+                        </div>
+                        <div className="flex items-center gap-2 text-[11px] text-[#8C6D53]">
+                          <span>{stu.grade}</span>
+                          <span>•</span>
+                          <span>جوال: {stu.guardianPhone || '—'}</span>
+                          <span>•</span>
+                          <span className={`font-bold ${absCount >= 4 ? 'text-orange-700' : 'text-[#4A2F18]'}`}>
+                            غياب الشهر: {absCount}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                        {targetGrp && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleSetStatus(stu.id, 'present', {
+                                  departmentId: selectedDeptId,
+                                  groupId: targetGrp.id
+                                })
+                              }
+                              className={`flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-bold transition cursor-pointer ${
+                                currentSt === 'present'
+                                  ? 'bg-emerald-700 text-white'
+                                  : 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+                              }`}
+                            >
+                              <Check className="w-3 h-3" />
+                              <span>حاضر</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleSetStatus(stu.id, 'absent', {
+                                  departmentId: selectedDeptId,
+                                  groupId: targetGrp.id
+                                })
+                              }
+                              className={`flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-bold transition cursor-pointer ${
+                                currentSt === 'absent'
+                                  ? 'bg-red-600 text-white'
+                                  : 'bg-red-50 text-red-600 hover:bg-red-100'
+                              }`}
+                            >
+                              <X className="w-3 h-3" />
+                              <span>غائب</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleSetStatus(stu.id, 'excused', {
+                                  departmentId: selectedDeptId,
+                                  groupId: targetGrp.id
+                                })
+                              }
+                              className={`flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-bold transition cursor-pointer ${
+                                currentSt === 'excused'
+                                  ? 'bg-amber-600 text-white'
+                                  : 'bg-amber-50 text-amber-700 hover:bg-amber-100'
+                              }`}
+                            >
+                              <HelpCircle className="w-3 h-3" />
+                              <span>بعذر</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => handleJumpToStudentGroup(stu)}
+                              className="px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-white border border-[#D8C3AE] text-[#4A2F18] hover:bg-[#F6EEE4] transition cursor-pointer"
+                            >
+                              فتح الحلقة
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          )}
+        </div>
+
         {/* Group Info Strip & Schedule Notice */}
         {activeGroup && (
           <div className="pt-3 border-t border-[#E8DCCF] flex flex-wrap items-center justify-between gap-3 text-xs">
-            <div className="flex items-center gap-4 text-[#4A2F18]">
+            <div className="flex flex-wrap items-center gap-4 text-[#4A2F18]">
               <span>المعلم المشرف: <strong className="text-[#8C6D53]">{activeTeacher?.fullName || 'غير محدد'}</strong></span>
               <span>أيام الانعقاد: <strong className="text-[#8C6D53]">{activeGroup.days.join('، ')}</strong></span>
               <span>الموعد: <strong className="text-[#8C6D53]">{activeGroup.startTime} – {activeGroup.endTime}</strong></span>
@@ -377,20 +691,20 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ on
 
       </div>
 
-      {/* Save Feedback strip */}
+      {/* Save Feedback strip (appears immediately on single click OR batch save) */}
       {saveSuccessNotice && (
-        <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-xl flex items-center justify-between gap-4 text-xs">
+        <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
           <div className="flex items-center gap-2 text-emerald-800 font-bold">
-            <Sparkles className="w-4 h-4 text-emerald-600" />
+            <Sparkles className="w-4 h-4 text-emerald-600 shrink-0" />
             <span>{saveSuccessNotice}</span>
           </div>
           {onNavigateToWhatsApp && (
             <button
               onClick={onNavigateToWhatsApp}
-              className="flex items-center gap-1.5 px-3 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg font-bold transition shadow-xs cursor-pointer"
+              className="flex items-center gap-1.5 px-3.5 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg font-bold transition shadow-xs cursor-pointer shrink-0"
             >
               <MessageSquare className="w-3.5 h-3.5" />
-              <span>إرسال رسائل غياب واتساب</span>
+              <span>فتح رسائل واتساب للإرسال</span>
             </button>
           )}
         </div>
@@ -398,42 +712,64 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ on
 
       {/* Student Attendance List */}
       <div className="bg-[#FFFFFF] rounded-2xl border border-[#E8DCCF] overflow-hidden shadow-2xs">
-        <div className="p-4 bg-[#F6EEE4] border-b border-[#E8DCCF] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        
+        {/* List Header + Live Summary Counters + Group Search */}
+        <div className="p-4 bg-[#F6EEE4] border-b border-[#E8DCCF] flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div>
             <h3 className="text-xs font-bold text-[#4A2F18]">قائمة الطلاب المنتظمين للتحضير الفوري</h3>
             <span className="text-[11px] text-[#8C6D53]">
-              الحاضر يكتسب +1 نقطة • الغياب يحسب في العداد الشهري
+              الحاضر يكتسب +1 نقطة • الغياب يحفظ تلقائياً ويُحسب في العداد الشهري
             </span>
           </div>
 
-          {activeGroup && groupStudents.length > 0 && (
-            <div className="relative w-full sm:w-72">
-              <Search className="w-3.5 h-3.5 text-[#8C6D53] absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                type="text"
-                value={studentSearchQuery}
-                onChange={(e) => setStudentSearchQuery(e.target.value)}
-                placeholder="ابحث باسم الطالب أو رقم الهاتف..."
-                className="w-full pr-8 pl-8 py-1.5 text-xs rounded-xl border border-[#E8DCCF] bg-[#FFFFFF] text-[#4A2F18] placeholder-[#8C6D53]/70 font-semibold focus:border-[#B9895B] focus:outline-hidden transition"
-              />
-              {studentSearchQuery && (
-                <button
-                  type="button"
-                  onClick={() => setStudentSearchQuery('')}
-                  title="مسح البحث"
-                  className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[#8C6D53] hover:text-[#4A2F18] cursor-pointer"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              )}
-            </div>
-          )}
+          <div className="flex flex-wrap items-center gap-2.5">
+            {/* Live Summary Pill Strip */}
+            {activeGroup && groupStudents.length > 0 && (
+              <div className="flex items-center gap-1.5 bg-white px-2.5 py-1 rounded-xl border border-[#E8DCCF] text-[11px] font-extrabold tabular-nums">
+                <span className="text-[#4A2F18] px-1.5">الإجمالي: {liveSummary.total}</span>
+                <span className="text-[#E8DCCF]">|</span>
+                <span className="text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md">
+                  حاضر: {liveSummary.present}
+                </span>
+                <span className="text-red-700 bg-red-50 px-2 py-0.5 rounded-md">
+                  غائب: {liveSummary.absent}
+                </span>
+                <span className="text-amber-700 bg-amber-50 px-2 py-0.5 rounded-md">
+                  بعذر: {liveSummary.excused}
+                </span>
+              </div>
+            )}
+
+            {/* In-Group Student Search */}
+            {activeGroup && groupStudents.length > 0 && (
+              <div className="relative w-full sm:w-64">
+                <Search className="w-3.5 h-3.5 text-[#8C6D53] absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  value={studentSearchQuery}
+                  onChange={(e) => setStudentSearchQuery(e.target.value)}
+                  placeholder="بحث داخل الحلقة..."
+                  className="w-full pr-8 pl-8 py-1.5 text-xs rounded-xl border border-[#E8DCCF] bg-[#FFFFFF] text-[#4A2F18] placeholder-[#8C6D53]/70 font-semibold focus:border-[#B9895B] focus:outline-hidden transition"
+                />
+                {studentSearchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setStudentSearchQuery('')}
+                    title="مسح البحث"
+                    className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[#8C6D53] hover:text-[#4A2F18] cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
         </div>
 
         {studentSearchQuery.trim() !== '' && activeGroup && groupStudents.length > 0 && (
           <div className="px-4 py-2 bg-[#FBF8F5] border-b border-[#E8DCCF] flex items-center justify-between text-[11px] text-[#8C6D53]">
             <span>
-              نتائج البحث: <strong className="text-[#4A2F18] tabular-nums">{filteredGroupStudents.length}</strong> من أصل <strong className="text-[#4A2F18] tabular-nums">{groupStudents.length}</strong> طالب
+              نتائج البحث داخل الحلقة: <strong className="text-[#4A2F18] tabular-nums">{filteredGroupStudents.length}</strong> من أصل <strong className="text-[#4A2F18] tabular-nums">{groupStudents.length}</strong> طالب
             </span>
             <button
               type="button"
@@ -488,16 +824,26 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ on
               const excuseReason = attendanceSheet[student.id]?.excuseReason;
               const absenceCount = getStudentAbsenceCountThisMonth(student.id);
               const banInfo = checkStudentBan(student.id);
+              const isNearRecall = !banInfo.isBanned && (absenceCount === level1Threshold - 1 || absenceCount === level1Threshold - 2);
 
               return (
-                <div key={student.id} className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 hover:bg-[#FDFBF9] transition">
+                <div
+                  key={student.id}
+                  className={`p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 transition ${
+                    banInfo.isBanned
+                      ? 'bg-red-50/40 hover:bg-red-50/70'
+                      : isNearRecall
+                      ? 'bg-amber-50/40 hover:bg-amber-50/70'
+                      : 'hover:bg-[#FDFBF9]'
+                  }`}
+                >
                   
                   <div className="flex items-center gap-3">
                     <span className="w-6 h-6 rounded-full bg-[#F6EEE4] text-[#4A2F18] font-bold text-[11px] flex items-center justify-center shrink-0 tabular-nums">
                       {originalIndex + 1}
                     </span>
                     <div>
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         <span className="font-bold text-xs text-[#4A2F18]">{student.fullName}</span>
                         {banInfo.isBanned && (
                           <span className="flex items-center gap-1 text-[10px] bg-red-100 text-red-800 px-2 py-0.5 rounded font-bold" title={banInfo.details}>
@@ -505,13 +851,14 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ on
                             ممنوع من الدخول ({banInfo.reasons[0]?.split('—')[0]})
                           </span>
                         )}
+                        {renderNearRecallBadge(absenceCount, banInfo.isBanned)}
                       </div>
-                      <div className="flex items-center gap-3 text-[11px] text-[#8C6D53] mt-0.5">
+                      <div className="flex flex-wrap items-center gap-3 text-[11px] text-[#8C6D53] mt-0.5">
                         <span>{student.grade}</span>
                         <span>•</span>
                         <span className={`font-bold tabular-nums ${
-                          absenceCount >= 6 ? 'text-red-700' :
-                          absenceCount >= 4 ? 'text-amber-700' : 'text-[#4A2F18]'
+                          absenceCount >= level1Threshold ? 'text-red-700' :
+                          absenceCount >= level1Threshold - 2 ? 'text-orange-700' : 'text-[#4A2F18]'
                         }`}>
                           عداد الغياب الشهري: {absenceCount} من 16
                         </span>
@@ -525,7 +872,7 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ on
                     </div>
                   </div>
 
-                  {/* 3-State Interactive Action Buttons */}
+                  {/* 3-State Interactive Action Buttons (Auto-saves immediately on click) */}
                   <div className="flex items-center gap-1.5 shrink-0">
                     <button
                       type="button"
@@ -594,7 +941,10 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ on
             <div className="flex items-center justify-end gap-2">
               <button
                 type="button"
-                onClick={() => setActiveExcuseStudentId(null)}
+                onClick={() => {
+                  setActiveExcuseStudentId(null);
+                  setActiveExcuseOverrideGroup(null);
+                }}
                 className="px-3 py-1.5 text-xs font-bold text-[#6D4C3D] hover:bg-[#F6EEE4] rounded-lg cursor-pointer"
               >
                 إلغاء
@@ -604,7 +954,7 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ on
                 onClick={handleConfirmExcuse}
                 className="px-4 py-1.5 text-xs font-bold text-white bg-amber-600 hover:bg-amber-700 rounded-lg cursor-pointer"
               >
-                تأكيد العذر
+                تأكيد وحفظ العذر
               </button>
             </div>
           </div>
