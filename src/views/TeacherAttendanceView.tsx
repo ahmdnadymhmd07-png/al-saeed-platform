@@ -4,8 +4,22 @@ import { TeacherAttendanceSource } from '../types';
 import { 
   Check, 
   Save, 
-  UserCheck
+  UserCheck,
+  Search,
+  X
 } from 'lucide-react';
+
+// دالة مساعدة لتطبيع النص العربي لتسهيل البحث (أ/إ/آ -> ا، ى -> ي، ة -> ه)
+const normalizeArabicSearch = (text: string): string => {
+  return String(text || '')
+    .toLowerCase()
+    .replace(/[\u064B-\u0652]/g, '')
+    .replace(/[أإآ]/g, 'ا')
+    .replace(/ى/g, 'ي')
+    .replace(/ة/g, 'ه')
+    .replace(/\s+/g, ' ')
+    .trim();
+};
 
 export const TeacherAttendanceView: React.FC = () => {
   const { 
@@ -20,11 +34,13 @@ export const TeacherAttendanceView: React.FC = () => {
   const [selectedDate, setSelectedDate] = useState<string>(new Date().toISOString().slice(0, 10));
   const [source, setSource] = useState<TeacherAttendanceSource>('register');
   const [saveNotice, setSaveNotice] = useState<string | null>(null);
+  const [teacherSearchQuery, setTeacherSearchQuery] = useState<string>('');
 
   // 1. تحديد اسم اليوم باللغة العربية بناءً على التاريخ المحدد
   const selectedDayName = useMemo(() => {
     if (!selectedDate) return '';
-    const dateObj = new Date(selectedDate);
+    const [y, m, d] = selectedDate.split('-').map(Number);
+    const dateObj = y && m && d ? new Date(y, m - 1, d) : new Date(selectedDate);
     const days = ['الأحد', 'الإثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
     return days[dateObj.getDay()];
   }, [selectedDate]);
@@ -47,6 +63,23 @@ export const TeacherAttendanceView: React.FC = () => {
       return hasGroupToday;
     });
   }, [teachers, groups, selectedBranchId, selectedDayName]);
+
+  // 3. تصفية المعلمين المعروضين حسب خانة البحث
+  const filteredTeachers = useMemo(() => {
+    const q = normalizeArabicSearch(teacherSearchQuery);
+    if (!q) return branchTeachers;
+
+    return branchTeachers.filter(teacher => {
+      const nameNorm = normalizeArabicSearch(teacher.fullName);
+      const phone = String(teacher.phone || '').trim();
+      const teacherGroupsNames = groups
+        .filter(g => g.teacherId === teacher.id && g.days && g.days.includes(selectedDayName))
+        .map(g => normalizeArabicSearch(g.name))
+        .join(' ');
+
+      return nameNorm.includes(q) || phone.includes(q) || teacherGroupsNames.includes(q);
+    });
+  }, [branchTeachers, teacherSearchQuery, groups, selectedDayName]);
 
   // Form entries map
   const [entries, setEntries] = useState<Record<string, { status: 'present'|'absent'|'excused'; checkIn: string; checkOut: string; excuseReason: string }>>({});
@@ -167,14 +200,54 @@ export const TeacherAttendanceView: React.FC = () => {
 
       {/* Teachers Attendance Input Grid */}
       <div className="bg-[#FFFFFF] rounded-2xl border border-[#E8DCCF] overflow-hidden shadow-2xs">
-        <div className="p-4 bg-[#F6EEE4] border-b border-[#E8DCCF] flex items-center justify-between">
-          <h3 className="text-xs font-bold text-[#4A2F18]">
-            كشف المعلمين المجدولين ليوم {selectedDayName} ({branchTeachers.length})
-          </h3>
-          <span className="text-[11px] text-[#8C6D53]">
-            مدخل البيانات: {currentUser?.fullName || 'المشرف'}
-          </span>
+        <div className="p-4 bg-[#F6EEE4] border-b border-[#E8DCCF] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h3 className="text-xs font-bold text-[#4A2F18]">
+              كشف المعلمين المجدولين ليوم {selectedDayName} ({branchTeachers.length})
+            </h3>
+            <span className="text-[11px] text-[#8C6D53]">
+              مدخل البيانات: {currentUser?.fullName || 'المشرف'}
+            </span>
+          </div>
+
+          {branchTeachers.length > 0 && (
+            <div className="relative w-full sm:w-72">
+              <Search className="w-3.5 h-3.5 text-[#8C6D53] absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={teacherSearchQuery}
+                onChange={(e) => setTeacherSearchQuery(e.target.value)}
+                placeholder="ابحث باسم المعلم أو الحلقة أو الهاتف..."
+                className="w-full pr-8 pl-8 py-1.5 text-xs rounded-xl border border-[#E8DCCF] bg-[#FFFFFF] text-[#4A2F18] placeholder-[#8C6D53]/70 font-semibold focus:border-[#B9895B] focus:outline-hidden transition"
+              />
+              {teacherSearchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setTeacherSearchQuery('')}
+                  title="مسح البحث"
+                  className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[#8C6D53] hover:text-[#4A2F18] cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+          )}
         </div>
+
+        {teacherSearchQuery.trim() !== '' && branchTeachers.length > 0 && (
+          <div className="px-4 py-2 bg-[#FBF8F5] border-b border-[#E8DCCF] flex items-center justify-between text-[11px] text-[#8C6D53]">
+            <span>
+              نتائج البحث: <strong className="text-[#4A2F18] tabular-nums">{filteredTeachers.length}</strong> من أصل <strong className="text-[#4A2F18] tabular-nums">{branchTeachers.length}</strong> معلم
+            </span>
+            <button
+              type="button"
+              onClick={() => setTeacherSearchQuery('')}
+              className="text-[#B9895B] hover:text-[#4A2F18] font-bold cursor-pointer"
+            >
+              إظهار كل المعلمين
+            </button>
+          </div>
+        )}
 
         <div className="divide-y divide-[#E8DCCF]">
           {branchTeachers.length === 0 ? (
@@ -187,8 +260,22 @@ export const TeacherAttendanceView: React.FC = () => {
                 يتم عرض المعلمين الذين لديهم حلقات أو مجموعات عمل مخصصة في جدول يوم ({selectedDayName}) فقط.
               </p>
             </div>
+          ) : filteredTeachers.length === 0 ? (
+            <div className="p-8 text-center text-xs text-[#8C6D53] space-y-2">
+              <p className="font-bold text-[#4A2F18]">
+                لا يوجد معلم مطابق لعبارة البحث "{teacherSearchQuery}" في كشف اليوم.
+              </p>
+              <button
+                type="button"
+                onClick={() => setTeacherSearchQuery('')}
+                className="px-3.5 py-1.5 bg-[#F6EEE4] hover:bg-[#EADDCF] text-[#4A2F18] rounded-lg font-bold transition cursor-pointer"
+              >
+                مسح البحث وعرض الكشف كاملاً
+              </button>
+            </div>
           ) : (
-            branchTeachers.map((teacher, index) => {
+            filteredTeachers.map((teacher) => {
+              const originalIndex = branchTeachers.findIndex(t => t.id === teacher.id);
               const entry = entries[teacher.id] || { status: 'present', checkIn: '15:30', checkOut: '18:00' };
               const teacherGroupsToday = groups.filter(g => g.teacherId === teacher.id && g.days && g.days.includes(selectedDayName));
 
@@ -198,7 +285,7 @@ export const TeacherAttendanceView: React.FC = () => {
                   {/* Teacher Info */}
                   <div className="flex items-center gap-3">
                     <span className="w-6 h-6 rounded-full bg-[#F6EEE4] text-[#4A2F18] font-bold text-[11px] flex items-center justify-center shrink-0 tabular-nums">
-                      {index + 1}
+                      {originalIndex + 1}
                     </span>
                     <div>
                       <h4 className="font-bold text-xs text-[#4A2F18]">{teacher.fullName}</h4>
