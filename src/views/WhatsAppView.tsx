@@ -11,6 +11,7 @@ export const WhatsAppView: React.FC = () => {
   const { 
     students, 
     groups,
+    branches,
     studentAttendance, 
     dues, 
     messageTemplates, 
@@ -23,6 +24,12 @@ export const WhatsAppView: React.FC = () => {
   const [activeTab, setActiveTab] = useState<'absent' | 'excused' | 'late' | 'logs'>('absent');
   const [selectedDate, setSelectedDate] = useState<string>(new Date().toISOString().slice(0, 10));
   const [searchQuery, setSearchQuery] = useState('');
+
+  // دالة مساعدة لجلب اسم الفرع الخاص بالطالب أو السجل
+  const getBranchName = (branchId?: string) => {
+    if (!branchId) return 'الفرع الرئيسي';
+    return branches.find(b => b.id === branchId)?.name || 'الفرع الرئيسي';
+  };
 
   // تنسيق الرقم المصري ليعمل مع wa.me (تحويل 01xxxxxxxxx إلى 201xxxxxxxxx)
   const formatEgyptPhoneForWhatsApp = (phone: string): string => {
@@ -144,7 +151,7 @@ export const WhatsAppView: React.FC = () => {
           <div>
             <h2 className="text-base font-bold text-[#4A2F18]">إشعارات ورسائل أولياء الأمور عبر واتساب</h2>
             <p className="text-xs text-[#8C6D53]">
-              توليد رسائل فورية مجهزة بروابط wa.me مباشرة دون الحاجة لحفظ الأرقام بالهاتف
+              توليد رسائل فورية مجهزة بروابط wa.me مباشرة دون الحاجة لحفظ الأرقام بالهاتف (يدعم المتغير {'{الفرع}'})
             </p>
           </div>
 
@@ -235,6 +242,7 @@ export const WhatsAppView: React.FC = () => {
 
                 const groupId = att.departmentId === 'tahfeez' ? student.tahfeezGroupId : student.tarbawiGroupId;
                 const groupName = groups.find(g => g.id === groupId)?.name || 'الحلقة المعتمدة';
+                const branchName = getBranchName(student.branchId || att.branchId);
                 const hasPhone = formatEgyptPhoneForWhatsApp(student.guardianPhone).length >= 11;
 
                 const hasSent = messageLogs.some(
@@ -242,7 +250,7 @@ export const WhatsAppView: React.FC = () => {
                 );
 
                 const defaultAbsentTpl =
-                  'السلام عليكم ورحمة الله وبركاته، ولي أمر الطالب/ ـة {اسم_الطالب} الكريم، نحيطكم علماً بتغيب نجلكم اليوم {التاريخ} عن مجموعة {المجموعة} في {القسم} بـ{اسم_المدرسة}. نرجو المتابعة وحثه على المواظبة.';
+                  'السلام عليكم ورحمة الله وبركاته، ولي أمر الطالب/ ـة {اسم_الطالب} الكريم، نحيطكم علماً بتغيب نجلكم اليوم {التاريخ} عن مجموعة {المجموعة} في {القسم} ({الفرع}) بـ{اسم_المدرسة}. نرجو المتابعة وحثه على المواظبة.';
                 const template = messageTemplates.find(t => t.type === 'absent')?.template || defaultAbsentTpl;
 
                 const msgText = generateMessageText(template, {
@@ -250,6 +258,7 @@ export const WhatsAppView: React.FC = () => {
                   التاريخ: selectedDate,
                   القسم: att.departmentId === 'tahfeez' ? 'قسم التحفيظ' : 'لقاء الجمعة التربوي',
                   المجموعة: groupName,
+                  الفرع: branchName,
                   اسم_المدرسة: settings.schoolName
                 });
 
@@ -260,6 +269,9 @@ export const WhatsAppView: React.FC = () => {
                         <span className="font-bold text-xs text-[#4A2F18]">{student.fullName}</span>
                         <span className="text-[10px] text-[#8C6D53] tabular-nums dir-ltr">
                           ({student.guardianPhone || 'بدون رقم'})
+                        </span>
+                        <span className="text-[10px] bg-[#F6EEE4] text-[#6D4C3D] px-2 py-0.5 rounded font-bold">
+                          {branchName}
                         </span>
                         {hasSent && (
                           <span className="text-[10px] bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded font-bold">
@@ -320,6 +332,7 @@ export const WhatsAppView: React.FC = () => {
 
                 const groupId = att.departmentId === 'tahfeez' ? student.tahfeezGroupId : student.tarbawiGroupId;
                 const groupName = groups.find(g => g.id === groupId)?.name || 'الحلقة المعتمدة';
+                const branchName = getBranchName(student.branchId || att.branchId);
                 const hasPhone = formatEgyptPhoneForWhatsApp(student.guardianPhone).length >= 11;
 
                 const hasSent = messageLogs.some(
@@ -337,7 +350,7 @@ export const WhatsAppView: React.FC = () => {
                 const excuseClause = rawReason ? ` (سبب العذر: ${rawReason})` : '';
 
                 const defaultExcusedTpl =
-                  'السلام عليكم ورحمة الله وبركاته، ولي أمر الطالب/ ـة {اسم_الطالب} الكريم، نحيطكم علماً بتسجيل غياب نجلكم بعذر اليوم {التاريخ} عن مجموعة {المجموعة} في {القسم} بـ{اسم_المدرسة}{تفاصيل_العذر}. تم قبول العذر، ونرجو المتابعة وحثه على استدراك ما فاته.';
+                  'السلام عليكم ورحمة الله وبركاته، ولي أمر الطالب/ ـة {اسم_الطالب} الكريم، نحيطكم علماً بتسجيل غياب نجلكم بعذر اليوم {التاريخ} عن مجموعة {المجموعة} في {القسم} ({الفرع}) بـ{اسم_المدرسة}{تفاصيل_العذر}. تم قبول العذر، ونرجو المتابعة وحثه على استدراك ما فاته.';
                 const template =
                   messageTemplates.find(t => (t.type as string) === 'excused')?.template || defaultExcusedTpl;
 
@@ -346,6 +359,7 @@ export const WhatsAppView: React.FC = () => {
                   التاريخ: selectedDate,
                   القسم: att.departmentId === 'tahfeez' ? 'قسم التحفيظ' : 'لقاء الجمعة التربوي',
                   المجموعة: groupName,
+                  الفرع: branchName,
                   اسم_المدرسة: settings.schoolName,
                   العذر: rawReason || 'عذر مقبول',
                   تفاصيل_العذر: excuseClause
@@ -358,6 +372,9 @@ export const WhatsAppView: React.FC = () => {
                         <span className="font-bold text-xs text-[#4A2F18]">{student.fullName}</span>
                         <span className="text-[10px] text-[#8C6D53] tabular-nums dir-ltr">
                           ({student.guardianPhone || 'بدون رقم'})
+                        </span>
+                        <span className="text-[10px] bg-[#F6EEE4] text-[#6D4C3D] px-2 py-0.5 rounded font-bold">
+                          {branchName}
                         </span>
                         {rawReason && (
                           <span className="text-[10px] bg-amber-50 text-amber-800 border border-amber-200 px-2 py-0.5 rounded font-bold">
@@ -422,16 +439,18 @@ export const WhatsAppView: React.FC = () => {
                 if (!student) return null;
 
                 const remaining = due.amount - due.paidAmount;
+                const branchName = getBranchName(student.branchId || due.branchId);
                 const hasPhone = formatEgyptPhoneForWhatsApp(student.guardianPhone).length >= 11;
 
                 const defaultLateTpl =
-                  'السلام عليكم ورحمة الله وبركاته، ولي أمر الطالب {اسم_الطالب}، نذكركم بسداد متأخرات الاشتراك الشهري لشهر {الشهر} وقيمتها {المبلغ} جنيهاً في {اسم_المدرسة}. جزاكم الله خيراً.';
+                  'السلام عليكم ورحمة الله وبركاته، ولي أمر الطالب {اسم_الطالب}، نذكركم بسداد متأخرات الاشتراك الشهري لشهر {الشهر} وقيمتها {المبلغ} جنيهاً في {اسم_المدرسة} ({الفرع}). جزاكم الله خيراً.';
                 const template = messageTemplates.find(t => t.type === 'late')?.template || defaultLateTpl;
 
                 const msgText = generateMessageText(template, {
                   اسم_الطالب: student.fullName,
                   المبلغ: remaining.toString(),
                   الشهر: due.month,
+                  الفرع: branchName,
                   اسم_المدرسة: settings.schoolName
                 });
 
@@ -442,6 +461,9 @@ export const WhatsAppView: React.FC = () => {
                         <span className="font-bold text-xs text-[#4A2F18]">{student.fullName}</span>
                         <span className="text-xs font-black text-red-700 tabular-nums">
                           متبقي: {remaining} ج (شهر {due.month})
+                        </span>
+                        <span className="text-[10px] bg-[#F6EEE4] text-[#6D4C3D] px-2 py-0.5 rounded font-bold">
+                          {branchName}
                         </span>
                         <span className="text-[10px] text-[#8C6D53] tabular-nums dir-ltr">
                           ({student.guardianPhone || 'بدون رقم'})
