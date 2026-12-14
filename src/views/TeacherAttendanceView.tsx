@@ -9,7 +9,7 @@ import {
   X
 } from 'lucide-react';
 
-// دالة مساعدة لتطبيع النص العربي لتسهيل البحث (أ/إ/آ -> ا، ى -> ي، ة -> ه)
+// دالة مساعدة لتطبيع النص العربي لتسهيل البحث ومطابقة الأيام (أ/إ/آ -> ا، ى -> ي، ة -> ه)
 const normalizeArabicSearch = (text: string): string => {
   return String(text || '')
     .toLowerCase()
@@ -19,6 +19,14 @@ const normalizeArabicSearch = (text: string): string => {
     .replace(/ة/g, 'ه')
     .replace(/\s+/g, ' ')
     .trim();
+};
+
+// دالة مرنة لمطابقة يوم الحلقة مع اليوم المختار بغض النظر عن الهمزات (الإثنين / الاثنين، الأحد / الاحد)
+const groupRunsOnDay = (groupDays: string[] | string | undefined, targetDayArabic: string): boolean => {
+  if (!groupDays || !targetDayArabic) return false;
+  const targetNorm = normalizeArabicSearch(targetDayArabic);
+  const daysArr = Array.isArray(groupDays) ? groupDays : String(groupDays).split(/[،,]/);
+  return daysArr.some(d => normalizeArabicSearch(d) === targetNorm);
 };
 
 export const TeacherAttendanceView: React.FC = () => {
@@ -45,7 +53,7 @@ export const TeacherAttendanceView: React.FC = () => {
     return days[dateObj.getDay()];
   }, [selectedDate]);
 
-  // 2. تصفية المعلمين: يظهر فقط المعلم الذي لديه مجموعة/حلقة مجدولة في يوم التاريخ المحدد
+  // 2. تصفية المعلمين: يظهر المعلم الذي لديه مجموعة/حلقة مجدولة في يوم التاريخ المحدد (مع تطبيع الهمزات)
   const branchTeachers = useMemo(() => {
     return teachers.filter(teacher => {
       // التصفية حسب الفرع
@@ -53,11 +61,11 @@ export const TeacherAttendanceView: React.FC = () => {
       // التأكد من أن حساب المعلم نشط
       if (!teacher.active) return false;
 
-      // البحث عن المجموعات المسندة لهذا المعلم والتي تعمل في اليوم المحدد (مثلاً "الأحد")
+      // البحث عن المجموعات المسندة لهذا المعلم والتي تعمل في اليوم المحدد (مثلاً "الإثنين" أو "الاثنين")
       const hasGroupToday = groups.some(group => {
+        if (group.active === false) return false;
         const isTeacherForGroup = group.teacherId === teacher.id;
-        const runsOnSelectedDay = group.days && group.days.includes(selectedDayName);
-        return isTeacherForGroup && runsOnSelectedDay;
+        return isTeacherForGroup && groupRunsOnDay(group.days, selectedDayName);
       });
 
       return hasGroupToday;
@@ -73,7 +81,7 @@ export const TeacherAttendanceView: React.FC = () => {
       const nameNorm = normalizeArabicSearch(teacher.fullName);
       const phone = String(teacher.phone || '').trim();
       const teacherGroupsNames = groups
-        .filter(g => g.teacherId === teacher.id && g.days && g.days.includes(selectedDayName))
+        .filter(g => g.active !== false && g.teacherId === teacher.id && groupRunsOnDay(g.days, selectedDayName))
         .map(g => normalizeArabicSearch(g.name))
         .join(' ');
 
@@ -277,7 +285,9 @@ export const TeacherAttendanceView: React.FC = () => {
             filteredTeachers.map((teacher) => {
               const originalIndex = branchTeachers.findIndex(t => t.id === teacher.id);
               const entry = entries[teacher.id] || { status: 'present', checkIn: '15:30', checkOut: '18:00' };
-              const teacherGroupsToday = groups.filter(g => g.teacherId === teacher.id && g.days && g.days.includes(selectedDayName));
+              const teacherGroupsToday = groups.filter(
+                g => g.active !== false && g.teacherId === teacher.id && groupRunsOnDay(g.days, selectedDayName)
+              );
 
               return (
                 <div key={teacher.id} className="p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4 hover:bg-[#FDFBF9] transition">
