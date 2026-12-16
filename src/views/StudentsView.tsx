@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
-import { Student, EducationalStage, FeeMode } from '../types';
+import { Student, EducationalStage, FeeMode, Group, Teacher } from '../types';
 import { 
   UserPlus, 
   Search, 
@@ -17,6 +17,8 @@ import {
   X,
   Edit3,
   ChevronDown,
+  ChevronRight,
+  ChevronLeft,
   Check,
   Phone,
   BookOpen,
@@ -38,7 +40,6 @@ const normalizeArabicText = (text: string): string =>
     .replace(/\s+/g, ' ')
     .trim();
 
-// مكون قائمة منسدلة تدعم البحث الفوري (مناسب جداً للموبايل والكمبيوتر)
 export interface SearchableSelectOption {
   value: string;
   label: string;
@@ -334,6 +335,8 @@ interface DuplicateMatch {
   matchType: 'national_id' | 'exact_name' | 'similar_name';
 }
 
+const PAGE_SIZE = 40;
+
 export const StudentsView: React.FC<StudentsViewProps> = ({ onSelectStudent, onPrintAdmissionSlip }) => {
   const { 
     students, 
@@ -352,6 +355,36 @@ export const StudentsView: React.FC<StudentsViewProps> = ({ onSelectStudent, onP
     currentUser
   } = useApp();
 
+  // تحديد حجم الشاشة لرسم عرض واحد فقط (موبايل أو كمبيوتر) بدل رسم الاثنين معاً
+  const [isMobileView, setIsMobileView] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth < 768 : false
+  );
+
+  useEffect(() => {
+    const handleResize = () => {
+      setIsMobileView(window.innerWidth < 768);
+    };
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, []);
+
+  // فهارس سريعة O(1) للحلقات والمعلمين
+  const groupsByIdMap = useMemo(() => {
+    const map = new Map<string, Group>();
+    for (let i = 0; i < groups.length; i++) {
+      map.set(groups[i].id, groups[i]);
+    }
+    return map;
+  }, [groups]);
+
+  const teachersByIdMap = useMemo(() => {
+    const map = new Map<string, Teacher>();
+    for (let i = 0; i < teachers.length; i++) {
+      map.set(teachers[i].id, teachers[i]);
+    }
+    return map;
+  }, [teachers]);
+
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [editingStudentId, setEditingStudentId] = useState<string | null>(null);
 
@@ -361,6 +394,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({ onSelectStudent, onP
   const [bannedFilter, setBannedFilter] = useState<string>('all');
   const [groupFilter, setGroupFilter] = useState<string>('all');
   const [statusFilter, setStatusFilter] = useState<string>('all');
+  const [currentPage, setCurrentPage] = useState<number>(1);
   
   const [studentToDrop, setStudentToDrop] = useState<Student | null>(null);
   const [dropReason, setDropReason] = useState('انتقال لظروف عائلية أو سكنية');
@@ -383,7 +417,6 @@ export const StudentsView: React.FC<StudentsViewProps> = ({ onSelectStudent, onP
   const [tarbawiGroupId, setTarbawiGroupId] = useState(groups.find(g => g.departmentId === 'tarbawi')?.id || '');
   const [guardianPhone, setGuardianPhone] = useState('');
   
-  // حالات الإعفاء واليتيم المتبادلة
   const [isOrphan, setIsOrphan] = useState(false);
   const [hasSpecialFeeException, setHasSpecialFeeException] = useState(false);
   const [feeMode, setFeeMode] = useState<FeeMode>('normal');
@@ -397,10 +430,14 @@ export const StudentsView: React.FC<StudentsViewProps> = ({ onSelectStudent, onP
   const [confirmDuplicateName, setConfirmDuplicateName] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
-  // إعادة ضبط فلتر الحلقة تلقائياً عند تغيير الفرع من القائمة العلوية
   useEffect(() => {
     setGroupFilter('all');
   }, [selectedBranchId]);
+
+  // العودة للصفحة الأولى عند تغيير أي فلتر أو بحث
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [selectedBranchId, statusFilter, genderFilter, stageFilter, groupFilter, bannedFilter, searchQuery]);
 
   const gradeOptions: SearchableSelectOption[] = useMemo(() => {
     const list: SearchableSelectOption[] = [];
@@ -428,14 +465,14 @@ export const StudentsView: React.FC<StudentsViewProps> = ({ onSelectStudent, onP
           (g.branchId === studentBranchId || !g.branchId)
       )
       .map((g) => {
-        const teacherName = teachers.find((t) => t.id === g.teacherId)?.fullName;
+        const teacherName = teachersByIdMap.get(g.teacherId)?.fullName;
         return {
           value: g.id,
           label: g.name,
           subLabel: teacherName ? `المعلم: ${teacherName} • ${g.days.join('، ')}` : g.days.join('، ')
         };
       });
-  }, [groups, teachers, studentBranchId, tahfeezGroupId]);
+  }, [groups, teachersByIdMap, studentBranchId, tahfeezGroupId]);
 
   const tarbawiGroupOptions: SearchableSelectOption[] = useMemo(() => {
     return groups
@@ -446,14 +483,14 @@ export const StudentsView: React.FC<StudentsViewProps> = ({ onSelectStudent, onP
           (g.branchId === studentBranchId || !g.branchId)
       )
       .map((g) => {
-        const teacherName = teachers.find((t) => t.id === g.teacherId)?.fullName;
+        const teacherName = teachersByIdMap.get(g.teacherId)?.fullName;
         return {
           value: g.id,
           label: g.name,
           subLabel: teacherName ? `المعلم: ${teacherName} • ${g.days.join('، ')}` : g.days.join('، ')
         };
       });
-  }, [groups, teachers, studentBranchId, tarbawiGroupId]);
+  }, [groups, teachersByIdMap, studentBranchId, tarbawiGroupId]);
 
   const filterGroupOptions: SearchableSelectOption[] = useMemo(() => {
     const list: SearchableSelectOption[] = [{ value: 'all', label: 'جميع الحلقات' }];
@@ -464,7 +501,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({ onSelectStudent, onP
         return true;
       })
       .forEach((g) => {
-        const teacherName = teachers.find((t) => t.id === g.teacherId)?.fullName;
+        const teacherName = teachersByIdMap.get(g.teacherId)?.fullName;
         const branchName = selectedBranchId === 'all' ? branches.find((b) => b.id === g.branchId)?.name : undefined;
         const subParts = [
           teacherName ? `المعلم: ${teacherName}` : '',
@@ -479,7 +516,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({ onSelectStudent, onP
         });
       });
     return list;
-  }, [groups, teachers, branches, selectedBranchId]);
+  }, [groups, teachersByIdMap, branches, selectedBranchId]);
 
   const handleStudentBranchChange = (newBranchId: string) => {
     setStudentBranchId(newBranchId);
@@ -517,8 +554,8 @@ export const StudentsView: React.FC<StudentsViewProps> = ({ onSelectStudent, onP
     }
   };
 
-  // الكشف التلقائي عن تطابق أو تشابه الاسم أو الرقم القومي مع طالب مسجل مسبقاً
   const duplicateStudentMatches = useMemo<DuplicateMatch[]>(() => {
+    if (!isFormOpen) return [];
     const normInputName = normalizeArabicText(fullName);
     const inputTokens = normInputName.split(' ').filter(Boolean);
     const inputThreeTokens = inputTokens.length >= 3 ? inputTokens.slice(0, 3).join(' ') : '';
@@ -531,20 +568,17 @@ export const StudentsView: React.FC<StudentsViewProps> = ({ onSelectStudent, onP
     for (const s of students) {
       if (editingStudentId && s.id === editingStudentId) continue;
 
-      // 1. تطابق الرقم القومي
       if (cleanNatId.length === 14 && s.nationalId && s.nationalId.trim() === cleanNatId) {
         matches.push({ student: s, matchType: 'national_id' });
         continue;
       }
 
-      // 2. تطابق الاسم الكامل بعد تطبيع الحروف العربية
       const normExisting = normalizeArabicText(s.fullName);
       if (normInputName && normExisting === normInputName) {
         matches.push({ student: s, matchType: 'exact_name' });
         continue;
       }
 
-      // 3. تطابق الاسم الثلاثي الأول (في حال اختلاف الاسم الرابع أو وجود اسم خامس)
       if (inputThreeTokens) {
         const existingTokens = normExisting.split(' ').filter(Boolean);
         if (existingTokens.length >= 3 && existingTokens.slice(0, 3).join(' ') === inputThreeTokens) {
@@ -554,7 +588,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({ onSelectStudent, onP
     }
 
     return matches;
-  }, [fullName, nationalId, students, editingStudentId]);
+  }, [isFormOpen, fullName, nationalId, students, editingStudentId]);
 
   const hasNationalIdDuplicate = useMemo(
     () => duplicateStudentMatches.some((m) => m.matchType === 'national_id'),
@@ -567,6 +601,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({ onSelectStudent, onP
   );
 
   const detectedSiblings = useMemo(() => {
+    if (!isFormOpen) return [];
     const cleanPhone = guardianPhone.replace(/\D/g, '').slice(-9);
     const nameParts = fullName.trim().split(/\s+/).filter(Boolean);
     const fatherNamePattern = nameParts.length >= 2 ? nameParts.slice(1).join(' ') : '';
@@ -575,7 +610,6 @@ export const StudentsView: React.FC<StudentsViewProps> = ({ onSelectStudent, onP
 
     return students.filter(s => {
       if (editingStudentId && s.id === editingStudentId) return false;
-      // استبعاد الطالب نفسه إذا كان اسمه مطابقاً بالكامل
       if (normalizeArabicText(s.fullName) === normalizeArabicText(fullName)) return false;
 
       const sPhone = s.guardianPhone ? s.guardianPhone.replace(/\D/g, '').slice(-9) : '';
@@ -587,9 +621,10 @@ export const StudentsView: React.FC<StudentsViewProps> = ({ onSelectStudent, onP
 
       return isPhoneMatch || isNameMatch;
     });
-  }, [guardianPhone, fullName, students, editingStudentId]);
+  }, [isFormOpen, guardianPhone, fullName, students, editingStudentId]);
 
   const familyAndSiblingsOptions: SearchableSelectOption[] = useMemo(() => {
+    if (!isFormOpen) return [];
     const list: SearchableSelectOption[] = [
       {
         value: '',
@@ -649,7 +684,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({ onSelectStudent, onP
       });
 
     return list;
-  }, [detectedSiblings, families, students, studentBranchId, editingStudentId]);
+  }, [isFormOpen, detectedSiblings, families, students, studentBranchId, editingStudentId]);
 
   const filteredStudents = useMemo(() => {
     const queryNorm = normalizeArabicText(searchQuery);
@@ -677,11 +712,19 @@ export const StudentsView: React.FC<StudentsViewProps> = ({ onSelectStudent, onP
     });
   }, [students, selectedBranchId, statusFilter, genderFilter, stageFilter, groupFilter, bannedFilter, searchQuery, checkStudentBan]);
 
-  const selectedTahfeezGroup = groups.find(g => g.id === tahfeezGroupId);
-  const selectedTahfeezTeacher = teachers.find(t => t.id === selectedTahfeezGroup?.teacherId);
+  // تقسيم النتائج إلى صفحات (40 طالب لكل صفحة) لمنع تهنيج الموبايل
+  const totalPages = Math.max(1, Math.ceil(filteredStudents.length / PAGE_SIZE));
+  const safeCurrentPage = Math.min(currentPage, totalPages);
+  const paginatedStudents = useMemo(() => {
+    const startIdx = (safeCurrentPage - 1) * PAGE_SIZE;
+    return filteredStudents.slice(startIdx, startIdx + PAGE_SIZE);
+  }, [filteredStudents, safeCurrentPage]);
 
-  const selectedTarbawiGroup = groups.find(g => g.id === tarbawiGroupId);
-  const selectedTarbawiTeacher = teachers.find(t => t.id === selectedTarbawiGroup?.teacherId);
+  const selectedTahfeezGroup = groupsByIdMap.get(tahfeezGroupId);
+  const selectedTahfeezTeacher = selectedTahfeezGroup ? teachersByIdMap.get(selectedTahfeezGroup.teacherId) : undefined;
+
+  const selectedTarbawiGroup = groupsByIdMap.get(tarbawiGroupId);
+  const selectedTarbawiTeacher = selectedTarbawiGroup ? teachersByIdMap.get(selectedTarbawiGroup.teacherId) : undefined;
 
   const handleGuardianPhoneChange = (val: string) => {
     setGuardianPhone(val);
@@ -847,14 +890,12 @@ export const StudentsView: React.FC<StudentsViewProps> = ({ onSelectStudent, onP
       return;
     }
 
-    // منع تكرار الرقم القومي نهائياً
     if (hasNationalIdDuplicate) {
       const dup = duplicateStudentMatches.find(m => m.matchType === 'national_id')?.student;
       setFormError(`لا يمكن الحفظ: الرقم القومي مسجل مسبقاً للطالب (${dup?.fullName})!`);
       return;
     }
 
-    // تنبيه وإلزام بتأكيد تشابه الاسم قبل التسجيل
     if (hasNameDuplicate && !confirmDuplicateName) {
       setFormError('تنبيه: يوجد طالب مسجل مسبقاً بنفس الاسم! يرجى مراجعة التنبيه أسفل حقل الاسم وتأكيد أنه طالب مختلف إذا رغبت في المتابعة.');
       return;
@@ -1174,7 +1215,6 @@ export const StudentsView: React.FC<StudentsViewProps> = ({ onSelectStudent, onP
                   }`}
                 />
 
-                {/* تنبيه ذكي فوري عند تطابق أو تشابه الاسم أو الرقم القومي */}
                 {duplicateStudentMatches.length > 0 && (
                   <div className={`mt-2.5 p-3.5 rounded-xl border space-y-2.5 no-print ${
                     hasNationalIdDuplicate
@@ -1200,7 +1240,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({ onSelectStudent, onP
                     <div className="space-y-2">
                       {duplicateStudentMatches.map(({ student: dup, matchType }) => {
                         const dupBranch = branches.find(b => b.id === dup.branchId)?.name || 'فرع غير محدد';
-                        const dupGroup = groups.find(g => g.id === dup.tahfeezGroupId)?.name || 'بدون حلقة';
+                        const dupGroup = groupsByIdMap.get(dup.tahfeezGroupId || '')?.name || 'بدون حلقة';
                         return (
                           <div
                             key={dup.id}
@@ -1451,7 +1491,6 @@ export const StudentsView: React.FC<StudentsViewProps> = ({ onSelectStudent, onP
                 </div>
               </div>
 
-              {/* صندوق نظام السداد والإعفاءات */}
               <div className="p-3.5 bg-amber-50/70 border border-amber-200 rounded-xl space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   {!hasSpecialFeeException && (
@@ -1613,484 +1652,558 @@ export const StudentsView: React.FC<StudentsViewProps> = ({ onSelectStudent, onP
         </div>
       )}
 
-      {/* Students List Section (Mobile Cards + Desktop Table) */}
+      {/* Students List Section */}
       <div className="bg-[#FFFFFF] rounded-2xl border border-[#E8DCCF] overflow-hidden shadow-2xs no-print">
         
-        {/* 1. MOBILE VIEW: Compact Interactive Cards (md:hidden) */}
-        <div className="md:hidden divide-y divide-[#E8DCCF]">
-          {filteredStudents.length === 0 ? (
-            <div className="py-10 px-4 text-center text-xs text-[#8C6D53]">
-              لا توجد سجلات مطابقة للبحث أو المرشحات المحددة.
+        {/* شريط إحصائيات والتنقل بين الصفحات العلوي */}
+        <div className="px-4 py-2.5 bg-[#FBF8F5] border-b border-[#E8DCCF] flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="font-bold text-[#4A2F18]">
+            إجمالي المطابق: <span className="text-[#8C6D53] tabular-nums">{filteredStudents.length}</span> طالب
+            {filteredStudents.length > PAGE_SIZE && (
+              <span className="text-[11px] font-normal text-[#8C6D53] mr-2">
+                (عرض {(safeCurrentPage - 1) * PAGE_SIZE + 1} - {Math.min(safeCurrentPage * PAGE_SIZE, filteredStudents.length)})
+              </span>
+            )}
+          </div>
+
+          {totalPages > 1 && (
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                disabled={safeCurrentPage <= 1}
+                onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
+                className="px-2.5 py-1 rounded-lg border border-[#E8DCCF] bg-white text-[#4A2F18] font-bold disabled:opacity-40 hover:bg-[#F6EEE4] transition cursor-pointer flex items-center gap-1"
+              >
+                <ChevronRight className="w-3.5 h-3.5" />
+                <span>السابق</span>
+              </button>
+
+              <span className="px-2.5 py-1 rounded-lg bg-[#4A2F18] text-white font-bold tabular-nums text-[11px]">
+                {safeCurrentPage} / {totalPages}
+              </span>
+
+              <button
+                type="button"
+                disabled={safeCurrentPage >= totalPages}
+                onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
+                className="px-2.5 py-1 rounded-lg border border-[#E8DCCF] bg-white text-[#4A2F18] font-bold disabled:opacity-40 hover:bg-[#F6EEE4] transition cursor-pointer flex items-center gap-1"
+              >
+                <span>التالي</span>
+                <ChevronLeft className="w-3.5 h-3.5" />
+              </button>
             </div>
-          ) : (
-            filteredStudents.map(student => {
-              const banInfo = checkStudentBan(student.id);
-              const absenceCount = getStudentAbsenceCountThisMonth(student.id);
-              const tahfeezGrp = groups.find(g => g.id === student.tahfeezGroupId);
-              const tarbawiGrp = groups.find(g => g.id === student.tarbawiGroupId);
-              const isFemale = checkIsFemale(student.gender);
+          )}
+        </div>
 
-              return (
-                <div
-                  key={student.id}
-                  className={`p-3.5 space-y-2.5 transition ${
-                    student.status === 'dropped' ? 'bg-amber-50/30' : 'bg-white'
-                  }`}
-                >
-                  {/* Card Header: Name & Status Badges */}
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0 flex-1">
-                      <button
-                        type="button"
-                        onClick={() => onSelectStudent(student)}
-                        className="font-extrabold text-xs text-[#4A2F18] hover:text-[#B9895B] text-right leading-snug cursor-pointer"
-                      >
-                        {student.fullName}
-                      </button>
+        {/* 1. MOBILE VIEW: Compact Interactive Cards (يرسم فقط على الموبايل) */}
+        {isMobileView ? (
+          <div className="divide-y divide-[#E8DCCF]">
+            {paginatedStudents.length === 0 ? (
+              <div className="py-10 px-4 text-center text-xs text-[#8C6D53]">
+                لا توجد سجلات مطابقة للبحث أو المرشحات المحددة.
+              </div>
+            ) : (
+              paginatedStudents.map(student => {
+                const banInfo = checkStudentBan(student.id);
+                const absenceCount = getStudentAbsenceCountThisMonth(student.id);
+                const tahfeezGrp = student.tahfeezGroupId ? groupsByIdMap.get(student.tahfeezGroupId) : undefined;
+                const tarbawiGrp = student.tarbawiGroupId ? groupsByIdMap.get(student.tarbawiGroupId) : undefined;
+                const isFemale = checkIsFemale(student.gender);
 
-                      <div className="flex flex-wrap items-center gap-1.5 mt-1">
-                        <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
-                          isFemale 
-                            ? 'bg-rose-50 text-rose-700 border border-rose-200' 
-                            : 'bg-blue-50 text-blue-700 border border-blue-200'
-                        }`}>
-                          {isFemale ? 'أنثى' : 'ذكر'}
-                        </span>
+                return (
+                  <div
+                    key={student.id}
+                    className={`p-3.5 space-y-2.5 transition ${
+                      student.status === 'dropped' ? 'bg-amber-50/30' : 'bg-white'
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0 flex-1">
+                        <button
+                          type="button"
+                          onClick={() => onSelectStudent(student)}
+                          className="font-extrabold text-xs text-[#4A2F18] hover:text-[#B9895B] text-right leading-snug cursor-pointer"
+                        >
+                          {student.fullName}
+                        </button>
 
-                        {student.status === 'active' ? (
-                          <span className="text-emerald-700 font-bold bg-emerald-50 px-1.5 py-0.5 rounded text-[10px] border border-emerald-200">
-                            منتظم
+                        <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                          <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                            isFemale 
+                              ? 'bg-rose-50 text-rose-700 border border-rose-200' 
+                              : 'bg-blue-50 text-blue-700 border border-blue-200'
+                          }`}>
+                            {isFemale ? 'أنثى' : 'ذكر'}
                           </span>
-                        ) : student.status === 'dropped' ? (
-                          <span className="text-amber-800 font-bold bg-amber-50 px-1.5 py-0.5 rounded text-[10px] border border-amber-300">
-                            منقطع
-                          </span>
-                        ) : student.status === 'suspended' ? (
-                          <span className="text-purple-800 font-bold bg-purple-50 px-1.5 py-0.5 rounded text-[10px] border border-purple-200">
-                            فصل مؤقت
+
+                          {student.status === 'active' ? (
+                            <span className="text-emerald-700 font-bold bg-emerald-50 px-1.5 py-0.5 rounded text-[10px] border border-emerald-200">
+                              منتظم
+                            </span>
+                          ) : student.status === 'dropped' ? (
+                            <span className="text-amber-800 font-bold bg-amber-50 px-1.5 py-0.5 rounded text-[10px] border border-amber-300">
+                              منقطع
+                            </span>
+                          ) : student.status === 'suspended' ? (
+                            <span className="text-purple-800 font-bold bg-purple-50 px-1.5 py-0.5 rounded text-[10px] border border-purple-200">
+                              فصل مؤقت
+                            </span>
+                          ) : (
+                            <span className="text-[#8C6D53] text-[10px]">مغادر</span>
+                          )}
+
+                          {student.isOrphan && (
+                            <span className="text-[10px] bg-amber-100 text-amber-800 px-1.5 py-0.5 rounded font-bold">
+                              يتيم
+                            </span>
+                          )}
+                          {student.familyId && (
+                            <span className="text-[10px] bg-blue-50 text-blue-700 px-1.5 py-0.5 rounded font-bold">
+                              شقيق
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="shrink-0">
+                        {banInfo.isBanned ? (
+                          <span
+                            className="inline-flex items-center gap-1 text-red-700 font-bold bg-red-50 px-2 py-1 rounded-md border border-red-200 text-[10px]"
+                            title={banInfo.details}
+                          >
+                            <ShieldAlert className="w-3 h-3 text-red-600" />
+                            <span>ممنوع</span>
                           </span>
                         ) : (
-                          <span className="text-[#8C6D53] text-[10px]">مغادر</span>
-                        )}
-
-                        {student.isOrphan && (
-                          <span className="text-[10px] bg-amber-100 text-amber-800 px-1.5 py-0.5 rounded font-bold">
-                            يتيم
-                          </span>
-                        )}
-                        {student.familyId && (
-                          <span className="text-[10px] bg-blue-50 text-blue-700 px-1.5 py-0.5 rounded font-bold">
-                            شقيق
+                          <span className="inline-block text-emerald-700 font-bold bg-emerald-50 px-2 py-0.5 rounded text-[10px] border border-emerald-200">
+                            مسموح
                           </span>
                         )}
                       </div>
                     </div>
 
-                    {/* Gate Entry Badge */}
-                    <div className="shrink-0">
-                      {banInfo.isBanned ? (
-                        <span
-                          className="inline-flex items-center gap-1 text-red-700 font-bold bg-red-50 px-2 py-1 rounded-md border border-red-200 text-[10px]"
-                          title={banInfo.details}
-                        >
-                          <ShieldAlert className="w-3 h-3 text-red-600" />
-                          <span>ممنوع</span>
+                    <div className="grid grid-cols-2 gap-2 p-2.5 rounded-xl bg-[#FBF8F5] border border-[#E8DCCF]/80 text-[11px]">
+                      <div className="space-y-0.5">
+                        <span className="text-[10px] text-[#8C6D53] block">الصف والمرحلة</span>
+                        <span className="font-bold text-[#4A2F18] block truncate">{student.grade}</span>
+                      </div>
+
+                      <div className="space-y-0.5">
+                        <span className="text-[10px] text-[#8C6D53] block">هاتف ولي الأمر</span>
+                        <span className="font-bold text-[#4A2F18] tabular-nums dir-ltr inline-flex items-center gap-1">
+                          <Phone className="w-3 h-3 text-[#8C6D53]" />
+                          {student.guardianPhone}
                         </span>
-                      ) : (
-                        <span className="inline-block text-emerald-700 font-bold bg-emerald-50 px-2 py-0.5 rounded text-[10px] border border-emerald-200">
-                          مسموح
+                      </div>
+
+                      <div className="space-y-0.5">
+                        <span className="text-[10px] text-[#8C6D53] flex items-center gap-1">
+                          <BookOpen className="w-3 h-3" />
+                          <span>حلقة التحفيظ</span>
                         </span>
-                      )}
-                    </div>
-                  </div>
+                        <span className="font-bold text-[#4A2F18] block truncate">{tahfeezGrp?.name || '—'}</span>
+                      </div>
 
-                  {/* Card Info Grid */}
-                  <div className="grid grid-cols-2 gap-2 p-2.5 rounded-xl bg-[#FBF8F5] border border-[#E8DCCF]/80 text-[11px]">
-                    <div className="space-y-0.5">
-                      <span className="text-[10px] text-[#8C6D53] block">الصف والمرحلة</span>
-                      <span className="font-bold text-[#4A2F18] block truncate">{student.grade}</span>
-                    </div>
-
-                    <div className="space-y-0.5">
-                      <span className="text-[10px] text-[#8C6D53] block">هاتف ولي الأمر</span>
-                      <span className="font-bold text-[#4A2F18] tabular-nums dir-ltr inline-flex items-center gap-1">
-                        <Phone className="w-3 h-3 text-[#8C6D53]" />
-                        {student.guardianPhone}
-                      </span>
-                    </div>
-
-                    <div className="space-y-0.5">
-                      <span className="text-[10px] text-[#8C6D53] flex items-center gap-1">
-                        <BookOpen className="w-3 h-3" />
-                        <span>حلقة التحفيظ</span>
-                      </span>
-                      <span className="font-bold text-[#4A2F18] block truncate">{tahfeezGrp?.name || '—'}</span>
-                    </div>
-
-                    <div className="space-y-0.5">
-                      <span className="text-[10px] text-[#8C6D53] flex items-center gap-1">
-                        <Calendar className="w-3 h-3" />
-                        <span>لقاء الجمعة</span>
-                      </span>
-                      <span className="font-bold text-[#4A2F18] block truncate">{tarbawiGrp?.name || '—'}</span>
-                    </div>
-                  </div>
-
-                  {/* Absence & Fee Summary Row */}
-                  <div className="flex items-center justify-between text-[11px] px-1">
-                    <div className="flex items-center gap-1.5">
-                      <span className="text-[#8C6D53]">غياب الشهر:</span>
-                      <span className={`font-bold tabular-nums ${
-                        absenceCount >= 8 ? 'text-red-700 font-black' :
-                        absenceCount >= 6 ? 'text-amber-700 font-bold' :
-                        absenceCount >= 4 ? 'text-amber-600' : 'text-[#4A2F18]'
-                      }`}>
-                        {absenceCount} من 16
-                      </span>
-                    </div>
-
-                    <div className="flex items-center gap-1.5">
-                      <span className="text-[#8C6D53]">الاشتراك:</span>
-                      {student.feeMode === 'exempt' ? (
-                        <span className="text-emerald-700 font-bold">معفى (0 ج)</span>
-                      ) : student.feeMode === 'discount' ? (
-                        <span className="text-blue-700 font-bold">خصم {student.feeDiscountAmount} ج</span>
-                      ) : (
-                        <span className="text-[#4A2F18] font-bold">كامل</span>
-                      )}
-                    </div>
-                  </div>
-
-                  {student.status === 'dropped' && (
-                    <div className="flex items-center gap-1.5 text-[10px] text-amber-800 bg-amber-50 px-2.5 py-1.5 rounded-lg border border-amber-200">
-                      <AlertCircle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-                      <span>منقطع: {student.droppedReason || 'بدون سبب مسجل'} {student.droppedDate ? `(${student.droppedDate})` : ''}</span>
-                    </div>
-                  )}
-
-                  {/* Card Actions Bar */}
-                  <div className="pt-2 border-t border-[#F6EEE4] flex flex-wrap items-center justify-between gap-1.5">
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => onSelectStudent(student)}
-                        className="px-2.5 py-1.5 rounded-lg bg-[#4A2F18] text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer"
-                      >
-                        <Eye className="w-3.5 h-3.5" />
-                        <span>الملف</span>
-                      </button>
-
-                      {(currentUser?.role === 'admin' || currentUser?.role === 'data_entry') && (
-                        <button
-                          type="button"
-                          onClick={() => handleOpenEdit(student)}
-                          className="px-2.5 py-1.5 rounded-lg bg-blue-50 text-blue-700 border border-blue-200 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
-                        >
-                          <Edit3 className="w-3.5 h-3.5" />
-                          <span>تعديل</span>
-                        </button>
-                      )}
-
-                      <button
-                        type="button"
-                        onClick={() => onPrintAdmissionSlip(student)}
-                        title="طباعة استمارة التقديم"
-                        className="p-1.5 rounded-lg bg-[#F6EEE4] text-[#4A2F18] cursor-pointer"
-                      >
-                        <Printer className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-
-                    <div className="flex items-center gap-1.5">
-                      {student.status === 'dropped' ? (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            reactivateStudent(student.id);
-                            setActionSuccessNotice(`تمت إعادة قيد وتفعيل الطالب (${student.fullName}) بنجاح!`);
-                            setTimeout(() => setActionSuccessNotice(null), 4000);
-                          }}
-                          className="px-2.5 py-1.5 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-300 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
-                        >
-                          <RefreshCw className="w-3.5 h-3.5" />
-                          <span>إعادة قيد</span>
-                        </button>
-                      ) : (
-                        (currentUser?.role === 'admin' || currentUser?.role === 'data_entry') && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setStudentToDrop(student);
-                              setDropReason('ظروف عائلية أو انشغال دراسي');
-                            }}
-                            title="تسجيل انقطاع"
-                            className="p-1.5 rounded-lg bg-amber-50 text-amber-700 border border-amber-200 cursor-pointer"
-                          >
-                            <UserMinus className="w-3.5 h-3.5" />
-                          </button>
-                        )
-                      )}
-
-                      {currentUser?.role === 'admin' && (
-                        <button
-                          type="button"
-                          onClick={() => setStudentToDeletePermanent(student)}
-                          title="حذف نهائي"
-                          className="p-1.5 rounded-lg bg-red-50 text-red-600 border border-red-200 cursor-pointer"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              );
-            })
-          )}
-        </div>
-
-        {/* 2. DESKTOP VIEW: Full Detailed Table (hidden md:block) */}
-        <div className="hidden md:block overflow-x-auto">
-          <table className="w-full text-right border-collapse text-xs">
-            <thead>
-              <tr className="bg-[#F6EEE4] border-b border-[#E8DCCF] text-[#4A2F18] font-bold">
-                <th className="py-3 px-4">الطالب والاسم رباعي</th>
-                <th className="py-3 px-3">النوع</th>
-                <th className="py-3 px-3">المرحلة والصف</th>
-                <th className="py-3 px-3">حلقة التحفيظ</th>
-                <th className="py-3 px-3">لقاء الجمعة (التربوي)</th>
-                <th className="py-3 px-3">حالة القيد</th>
-                <th className="py-3 px-3">غياب الشهر</th>
-                <th className="py-3 px-3">الاشتراك</th>
-                <th className="py-3 px-3">حالة الدخول</th>
-                <th className="py-3 px-4 text-center">إجراءات</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[#E8DCCF]">
-              {filteredStudents.length === 0 ? (
-                <tr>
-                  <td colSpan={10} className="py-8 text-center text-[#8C6D53]">
-                    لا توجد سجلات مطابقة للبحث أو المرشحات المحددة.
-                  </td>
-                </tr>
-              ) : (
-                filteredStudents.map(student => {
-                  const banInfo = checkStudentBan(student.id);
-                  const absenceCount = getStudentAbsenceCountThisMonth(student.id);
-                  const tahfeezGrp = groups.find(g => g.id === student.tahfeezGroupId);
-                  const tarbawiGrp = groups.find(g => g.id === student.tarbawiGroupId);
-                  const isFemale = checkIsFemale(student.gender);
-
-                  return (
-                    <tr key={student.id} className={`hover:bg-[#FDFBF9] transition ${student.status === 'dropped' ? 'bg-amber-50/20' : ''}`}>
-                      <td className="py-3 px-4">
-                        <div className="flex items-center gap-2">
-                          <button
-                            onClick={() => onSelectStudent(student)}
-                            className="font-bold text-[#4A2F18] hover:text-[#B9895B] hover:underline text-right cursor-pointer"
-                          >
-                            {student.fullName}
-                          </button>
-                          {student.isOrphan && (
-                            <span className="text-[10px] bg-amber-100 text-amber-800 px-1.5 py-0.2 rounded font-semibold">
-                              يتيم
-                            </span>
-                          )}
-                          {student.familyId && (
-                            <span className="text-[10px] bg-blue-50 text-blue-700 px-1.5 py-0.2 rounded font-semibold" title="مستفيد من خصم الإخوة">
-                              شقيق
-                            </span>
-                          )}
-                        </div>
-                        <span className="text-[11px] text-[#8C6D53] tabular-nums dir-ltr block text-right mt-0.5">
-                          {student.guardianPhone} {student.nationalId ? `• قومي: ${student.nationalId}` : ''}
+                      <div className="space-y-0.5">
+                        <span className="text-[10px] text-[#8C6D53] flex items-center gap-1">
+                          <Calendar className="w-3 h-3" />
+                          <span>لقاء الجمعة</span>
                         </span>
-                        {student.status === 'dropped' && (
-                          <div className="mt-1 flex items-center gap-1 text-[10px] text-amber-800 bg-amber-50 px-1.5 py-0.5 rounded border border-amber-200">
-                            <AlertCircle className="w-3 h-3 text-amber-600 shrink-0" />
-                            <span>منقطع: {student.droppedReason || 'بدون سبب مسجل'} {student.droppedDate ? `(بتاريخ ${student.droppedDate})` : ''}</span>
-                          </div>
-                        )}
-                      </td>
+                        <span className="font-bold text-[#4A2F18] block truncate">{tarbawiGrp?.name || '—'}</span>
+                      </div>
+                    </div>
 
-                      <td className="py-3 px-3">
-                        <span className={`px-2 py-0.5 rounded text-[11px] font-bold ${
-                          isFemale 
-                            ? 'bg-rose-50 text-rose-700 border border-rose-200' 
-                            : 'bg-blue-50 text-blue-700 border border-blue-200'
-                        }`}>
-                          {isFemale ? 'أنثى' : 'ذكر'}
-                        </span>
-                      </td>
-
-                      <td className="py-3 px-3">
-                        <span className="text-[#4A2F18] font-medium">{student.grade}</span>
-                        <span className="block text-[10px] text-[#8C6D53]">
-                          {student.stage === 'primary' ? 'ابتدائي (50 ج)' :
-                           student.stage === 'prep' ? 'إعدادي (65 ج)' : 'ثانوي (80 ج)'}
-                        </span>
-                      </td>
-
-                      <td className="py-3 px-3">
-                        <span className="text-[#4A2F18] font-medium">{tahfeezGrp?.name || '—'}</span>
-                        <span className="block text-[10px] text-[#8C6D53]">
-                          {teachers.find(t => t.id === tahfeezGrp?.teacherId)?.fullName}
-                        </span>
-                      </td>
-
-                      <td className="py-3 px-3">
-                        <span className="text-[#4A2F18] font-medium">{tarbawiGrp?.name || '—'}</span>
-                        <span className="block text-[10px] text-[#8C6D53]">
-                          {teachers.find(t => t.id === tarbawiGrp?.teacherId)?.fullName}
-                        </span>
-                      </td>
-
-                      <td className="py-3 px-3">
-                        {student.status === 'active' ? (
-                          <span className="text-emerald-700 font-bold bg-emerald-50 px-2 py-0.5 rounded text-[11px] border border-emerald-200 inline-block">
-                            منتظم (مقيد)
-                          </span>
-                        ) : student.status === 'dropped' ? (
-                          <span className="text-amber-800 font-bold bg-amber-50 px-2 py-0.5 rounded text-[11px] border border-amber-300 inline-block">
-                            منقطع عن الدراسة
-                          </span>
-                        ) : student.status === 'suspended' ? (
-                          <span className="text-purple-800 font-bold bg-purple-50 px-2 py-0.5 rounded text-[11px] border border-purple-200 inline-block">
-                            فصل مؤقت
-                          </span>
-                        ) : (
-                          <span className="text-[#8C6D53] text-[11px]">مغادر</span>
-                        )}
-                      </td>
-
-                      <td className="py-3 px-3">
-                        <span className={`font-bold tabular-nums text-xs ${
+                    <div className="flex items-center justify-between text-[11px] px-1">
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-[#8C6D53]">غياب الشهر:</span>
+                        <span className={`font-bold tabular-nums ${
                           absenceCount >= 8 ? 'text-red-700 font-black' :
                           absenceCount >= 6 ? 'text-amber-700 font-bold' :
                           absenceCount >= 4 ? 'text-amber-600' : 'text-[#4A2F18]'
                         }`}>
                           {absenceCount} من 16
                         </span>
-                        {absenceCount >= 6 && (
-                          <span className="block text-[10px] text-red-600 font-bold">
-                            تجاوز الحد (إنذار)
-                          </span>
-                        )}
-                      </td>
+                      </div>
 
-                      <td className="py-3 px-3">
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-[#8C6D53]">الاشتراك:</span>
                         {student.feeMode === 'exempt' ? (
-                          <div>
-                            <span className="text-emerald-700 font-bold text-[11px] block">معفى (0 ج)</span>
-                            {student.feeReason && (
-                              <span className="text-[10px] text-[#8C6D53] block truncate max-w-[110px]" title={student.feeReason}>
-                                {student.feeReason}
-                              </span>
-                            )}
-                          </div>
+                          <span className="text-emerald-700 font-bold">معفى (0 ج)</span>
                         ) : student.feeMode === 'discount' ? (
-                          <div>
-                            <span className="text-blue-700 font-bold text-[11px] block">خصم {student.feeDiscountAmount} ج</span>
-                            {student.feeReason && (
-                              <span className="text-[10px] text-[#8C6D53] block truncate max-w-[110px]" title={student.feeReason}>
-                                {student.feeReason}
+                          <span className="text-blue-700 font-bold">خصم {student.feeDiscountAmount} ج</span>
+                        ) : (
+                          <span className="text-[#4A2F18] font-bold">كامل</span>
+                        )}
+                      </div>
+                    </div>
+
+                    {student.status === 'dropped' && (
+                      <div className="flex items-center gap-1.5 text-[10px] text-amber-800 bg-amber-50 px-2.5 py-1.5 rounded-lg border border-amber-200">
+                        <AlertCircle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                        <span>منقطع: {student.droppedReason || 'بدون سبب مسجل'} {student.droppedDate ? `(${student.droppedDate})` : ''}</span>
+                      </div>
+                    )}
+
+                    <div className="pt-2 border-t border-[#F6EEE4] flex flex-wrap items-center justify-between gap-1.5">
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => onSelectStudent(student)}
+                          className="px-2.5 py-1.5 rounded-lg bg-[#4A2F18] text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                        >
+                          <Eye className="w-3.5 h-3.5" />
+                          <span>الملف</span>
+                        </button>
+
+                        {(currentUser?.role === 'admin' || currentUser?.role === 'data_entry') && (
+                          <button
+                            type="button"
+                            onClick={() => handleOpenEdit(student)}
+                            className="px-2.5 py-1.5 rounded-lg bg-blue-50 text-blue-700 border border-blue-200 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                          >
+                            <Edit3 className="w-3.5 h-3.5" />
+                            <span>تعديل</span>
+                          </button>
+                        )}
+
+                        <button
+                          type="button"
+                          onClick={() => onPrintAdmissionSlip(student)}
+                          title="طباعة استمارة التقديم"
+                          className="p-1.5 rounded-lg bg-[#F6EEE4] text-[#4A2F18] cursor-pointer"
+                        >
+                          <Printer className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+
+                      <div className="flex items-center gap-1.5">
+                        {student.status === 'dropped' ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              reactivateStudent(student.id);
+                              setActionSuccessNotice(`تمت إعادة قيد وتفعيل الطالب (${student.fullName}) بنجاح!`);
+                              setTimeout(() => setActionSuccessNotice(null), 4000);
+                            }}
+                            className="px-2.5 py-1.5 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-300 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                          >
+                            <RefreshCw className="w-3.5 h-3.5" />
+                            <span>إعادة قيد</span>
+                          </button>
+                        ) : (
+                          (currentUser?.role === 'admin' || currentUser?.role === 'data_entry') && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setStudentToDrop(student);
+                                setDropReason('ظروف عائلية أو انشغال دراسي');
+                              }}
+                              title="تسجيل انقطاع"
+                              className="p-1.5 rounded-lg bg-amber-50 text-amber-700 border border-amber-200 cursor-pointer"
+                            >
+                              <UserMinus className="w-3.5 h-3.5" />
+                            </button>
+                          )
+                        )}
+
+                        {currentUser?.role === 'admin' && (
+                          <button
+                            type="button"
+                            onClick={() => setStudentToDeletePermanent(student)}
+                            title="حذف نهائي"
+                            className="p-1.5 rounded-lg bg-red-50 text-red-600 border border-red-200 cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        ) : (
+          /* 2. DESKTOP VIEW: Full Detailed Table (يرسم فقط على الكمبيوتر) */
+          <div className="overflow-x-auto">
+            <table className="w-full text-right border-collapse text-xs">
+              <thead>
+                <tr className="bg-[#F6EEE4] border-b border-[#E8DCCF] text-[#4A2F18] font-bold">
+                  <th className="py-3 px-4">الطالب والاسم رباعي</th>
+                  <th className="py-3 px-3">النوع</th>
+                  <th className="py-3 px-3">المرحلة والصف</th>
+                  <th className="py-3 px-3">حلقة التحفيظ</th>
+                  <th className="py-3 px-3">لقاء الجمعة (التربوي)</th>
+                  <th className="py-3 px-3">حالة القيد</th>
+                  <th className="py-3 px-3">غياب الشهر</th>
+                  <th className="py-3 px-3">الاشتراك</th>
+                  <th className="py-3 px-3">حالة الدخول</th>
+                  <th className="py-3 px-4 text-center">إجراءات</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#E8DCCF]">
+                {paginatedStudents.length === 0 ? (
+                  <tr>
+                    <td colSpan={10} className="py-8 text-center text-[#8C6D53]">
+                      لا توجد سجلات مطابقة للبحث أو المرشحات المحددة.
+                    </td>
+                  </tr>
+                ) : (
+                  paginatedStudents.map(student => {
+                    const banInfo = checkStudentBan(student.id);
+                    const absenceCount = getStudentAbsenceCountThisMonth(student.id);
+                    const tahfeezGrp = student.tahfeezGroupId ? groupsByIdMap.get(student.tahfeezGroupId) : undefined;
+                    const tarbawiGrp = student.tarbawiGroupId ? groupsByIdMap.get(student.tarbawiGroupId) : undefined;
+                    const tahfeezTeacher = tahfeezGrp ? teachersByIdMap.get(tahfeezGrp.teacherId) : undefined;
+                    const tarbawiTeacher = tarbawiGrp ? teachersByIdMap.get(tarbawiGrp.teacherId) : undefined;
+                    const isFemale = checkIsFemale(student.gender);
+
+                    return (
+                      <tr key={student.id} className={`hover:bg-[#FDFBF9] transition ${student.status === 'dropped' ? 'bg-amber-50/20' : ''}`}>
+                        <td className="py-3 px-4">
+                          <div className="flex items-center gap-2">
+                            <button
+                              onClick={() => onSelectStudent(student)}
+                              className="font-bold text-[#4A2F18] hover:text-[#B9895B] hover:underline text-right cursor-pointer"
+                            >
+                              {student.fullName}
+                            </button>
+                            {student.isOrphan && (
+                              <span className="text-[10px] bg-amber-100 text-amber-800 px-1.5 py-0.2 rounded font-semibold">
+                                يتيم
+                              </span>
+                            )}
+                            {student.familyId && (
+                              <span className="text-[10px] bg-blue-50 text-blue-700 px-1.5 py-0.2 rounded font-semibold" title="مستفيد من خصم الإخوة">
+                                شقيق
                               </span>
                             )}
                           </div>
-                        ) : (
-                          <span className="text-[#4A2F18] text-[11px]">كامل</span>
-                        )}
-                      </td>
-
-                      <td className="py-3 px-3">
-                        {banInfo.isBanned ? (
-                          <div className="flex items-center gap-1.5 text-red-700 font-bold bg-red-50 px-2 py-1 rounded-md border border-red-200">
-                            <ShieldAlert className="w-3.5 h-3.5 shrink-0 text-red-600" />
-                            <span className="truncate max-w-[120px]" title={banInfo.details}>
-                              ممنوع من الدخول
-                            </span>
-                          </div>
-                        ) : (
-                          <span className="text-emerald-700 font-medium bg-emerald-50 px-2 py-0.5 rounded text-[11px]">
-                            مسموح
+                          <span className="text-[11px] text-[#8C6D53] tabular-nums dir-ltr block text-right mt-0.5">
+                            {student.guardianPhone} {student.nationalId ? `• قومي: ${student.nationalId}` : ''}
                           </span>
-                        )}
-                      </td>
-
-                      <td className="py-3 px-4 text-center">
-                        <div className="flex items-center justify-center gap-1.5">
-                          {(currentUser?.role === 'admin' || currentUser?.role === 'data_entry') && (
-                            <button
-                              onClick={() => handleOpenEdit(student)}
-                              title="تعديل بيانات الطالب"
-                              className="p-1.5 rounded-md hover:bg-blue-50 text-blue-600 transition cursor-pointer"
-                            >
-                              <Edit3 className="w-4 h-4" />
-                            </button>
+                          {student.status === 'dropped' && (
+                            <div className="mt-1 flex items-center gap-1 text-[10px] text-amber-800 bg-amber-50 px-1.5 py-0.5 rounded border border-amber-200">
+                              <AlertCircle className="w-3 h-3 text-amber-600 shrink-0" />
+                              <span>منقطع: {student.droppedReason || 'بدون سبب مسجل'} {student.droppedDate ? `(بتاريخ ${student.droppedDate})` : ''}</span>
+                            </div>
                           )}
+                        </td>
 
-                          <button
-                            onClick={() => onSelectStudent(student)}
-                            title="عرض الملف الشامل"
-                            className="p-1.5 rounded-md hover:bg-[#F6EEE4] text-[#4A2F18] transition cursor-pointer"
-                          >
-                            <Eye className="w-4 h-4" />
-                          </button>
-                          <button
-                            onClick={() => onPrintAdmissionSlip(student)}
-                            title="طباعة استمارة التقديم وشروط الالتحاق"
-                            className="p-1.5 rounded-md hover:bg-[#F6EEE4] text-[#8C6D53] transition cursor-pointer"
-                          >
-                            <Printer className="w-4 h-4" />
-                          </button>
+                        <td className="py-3 px-3">
+                          <span className={`px-2 py-0.5 rounded text-[11px] font-bold ${
+                            isFemale 
+                              ? 'bg-rose-50 text-rose-700 border border-rose-200' 
+                              : 'bg-blue-50 text-blue-700 border border-blue-200'
+                          }`}>
+                            {isFemale ? 'أنثى' : 'ذكر'}
+                          </span>
+                        </td>
 
-                          {student.status === 'dropped' ? (
-                            <button
-                              onClick={() => {
-                                reactivateStudent(student.id);
-                                setActionSuccessNotice(`تمت إعادة قيد وتفعيل الطالب (${student.fullName}) بنجاح!`);
-                                setTimeout(() => setActionSuccessNotice(null), 4000);
-                              }}
-                              title="إعادة قيد وتفعيل الطالب"
-                              className="px-2 py-1 rounded-md bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300 transition cursor-pointer flex items-center gap-1 text-[11px] font-bold"
-                            >
-                              <RefreshCw className="w-3.5 h-3.5" />
-                              <span>إعادة قيد</span>
-                            </button>
+                        <td className="py-3 px-3">
+                          <span className="text-[#4A2F18] font-medium">{student.grade}</span>
+                          <span className="block text-[10px] text-[#8C6D53]">
+                            {student.stage === 'primary' ? 'ابتدائي (50 ج)' :
+                             student.stage === 'prep' ? 'إعدادي (65 ج)' : 'ثانوي (80 ج)'}
+                          </span>
+                        </td>
+
+                        <td className="py-3 px-3">
+                          <span className="text-[#4A2F18] font-medium">{tahfeezGrp?.name || '—'}</span>
+                          <span className="block text-[10px] text-[#8C6D53]">
+                            {tahfeezTeacher?.fullName}
+                          </span>
+                        </td>
+
+                        <td className="py-3 px-3">
+                          <span className="text-[#4A2F18] font-medium">{tarbawiGrp?.name || '—'}</span>
+                          <span className="block text-[10px] text-[#8C6D53]">
+                            {tarbawiTeacher?.fullName}
+                          </span>
+                        </td>
+
+                        <td className="py-3 px-3">
+                          {student.status === 'active' ? (
+                            <span className="text-emerald-700 font-bold bg-emerald-50 px-2 py-0.5 rounded text-[11px] border border-emerald-200 inline-block">
+                              منتظم (مقيد)
+                            </span>
+                          ) : student.status === 'dropped' ? (
+                            <span className="text-amber-800 font-bold bg-amber-50 px-2 py-0.5 rounded text-[11px] border border-amber-300 inline-block">
+                              منقطع عن الدراسة
+                            </span>
+                          ) : student.status === 'suspended' ? (
+                            <span className="text-purple-800 font-bold bg-purple-50 px-2 py-0.5 rounded text-[11px] border border-purple-200 inline-block">
+                              فصل مؤقت
+                            </span>
                           ) : (
-                            (currentUser?.role === 'admin' || currentUser?.role === 'data_entry') && (
+                            <span className="text-[#8C6D53] text-[11px]">مغادر</span>
+                          )}
+                        </td>
+
+                        <td className="py-3 px-3">
+                          <span className={`font-bold tabular-nums text-xs ${
+                            absenceCount >= 8 ? 'text-red-700 font-black' :
+                            absenceCount >= 6 ? 'text-amber-700 font-bold' :
+                            absenceCount >= 4 ? 'text-amber-600' : 'text-[#4A2F18]'
+                          }`}>
+                            {absenceCount} من 16
+                          </span>
+                          {absenceCount >= 6 && (
+                            <span className="block text-[10px] text-red-600 font-bold">
+                              تجاوز الحد (إنذار)
+                            </span>
+                          )}
+                        </td>
+
+                        <td className="py-3 px-3">
+                          {student.feeMode === 'exempt' ? (
+                            <div>
+                              <span className="text-emerald-700 font-bold text-[11px] block">معفى (0 ج)</span>
+                              {student.feeReason && (
+                                <span className="text-[10px] text-[#8C6D53] block truncate max-w-[110px]" title={student.feeReason}>
+                                  {student.feeReason}
+                                </span>
+                              )}
+                            </div>
+                          ) : student.feeMode === 'discount' ? (
+                            <div>
+                              <span className="text-blue-700 font-bold text-[11px] block">خصم {student.feeDiscountAmount} ج</span>
+                              {student.feeReason && (
+                                <span className="text-[10px] text-[#8C6D53] block truncate max-w-[110px]" title={student.feeReason}>
+                                  {student.feeReason}
+                                </span>
+                              )}
+                            </div>
+                          ) : (
+                            <span className="text-[#4A2F18] text-[11px]">كامل</span>
+                          )}
+                        </td>
+
+                        <td className="py-3 px-3">
+                          {banInfo.isBanned ? (
+                            <div className="flex items-center gap-1.5 text-red-700 font-bold bg-red-50 px-2 py-1 rounded-md border border-red-200">
+                              <ShieldAlert className="w-3.5 h-3.5 shrink-0 text-red-600" />
+                              <span className="truncate max-w-[120px]" title={banInfo.details}>
+                                ممنوع من الدخول
+                              </span>
+                            </div>
+                          ) : (
+                            <span className="text-emerald-700 font-medium bg-emerald-50 px-2 py-0.5 rounded text-[11px]">
+                              مسموح
+                            </span>
+                          )}
+                        </td>
+
+                        <td className="py-3 px-4 text-center">
+                          <div className="flex items-center justify-center gap-1.5">
+                            {(currentUser?.role === 'admin' || currentUser?.role === 'data_entry') && (
+                              <button
+                                onClick={() => handleOpenEdit(student)}
+                                title="تعديل بيانات الطالب"
+                                className="p-1.5 rounded-md hover:bg-blue-50 text-blue-600 transition cursor-pointer"
+                              >
+                                <Edit3 className="w-4 h-4" />
+                              </button>
+                            )}
+
+                            <button
+                              onClick={() => onSelectStudent(student)}
+                              title="عرض الملف الشامل"
+                              className="p-1.5 rounded-md hover:bg-[#F6EEE4] text-[#4A2F18] transition cursor-pointer"
+                            >
+                              <Eye className="w-4 h-4" />
+                            </button>
+                            <button
+                              onClick={() => onPrintAdmissionSlip(student)}
+                              title="طباعة استمارة التقديم وشروط الالتحاق"
+                              className="p-1.5 rounded-md hover:bg-[#F6EEE4] text-[#8C6D53] transition cursor-pointer"
+                            >
+                              <Printer className="w-4 h-4" />
+                            </button>
+
+                            {student.status === 'dropped' ? (
                               <button
                                 onClick={() => {
-                                  setStudentToDrop(student);
-                                  setDropReason('ظروف عائلية أو انشغال دراسي');
+                                  reactivateStudent(student.id);
+                                  setActionSuccessNotice(`تمت إعادة قيد وتفعيل الطالب (${student.fullName}) بنجاح!`);
+                                  setTimeout(() => setActionSuccessNotice(null), 4000);
                                 }}
-                                title="تسجيل انقطاع الطالب (منقطع)"
-                                className="p-1.5 rounded-md hover:bg-amber-100 text-amber-700 transition cursor-pointer"
+                                title="إعادة قيد وتفعيل الطالب"
+                                className="px-2 py-1 rounded-md bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300 transition cursor-pointer flex items-center gap-1 text-[11px] font-bold"
                               >
-                                <UserMinus className="w-4 h-4" />
+                                <RefreshCw className="w-3.5 h-3.5" />
+                                <span>إعادة قيد</span>
                               </button>
-                            )
-                          )}
+                            ) : (
+                              (currentUser?.role === 'admin' || currentUser?.role === 'data_entry') && (
+                                <button
+                                  onClick={() => {
+                                    setStudentToDrop(student);
+                                    setDropReason('ظروف عائلية أو انشغال دراسي');
+                                  }}
+                                  title="تسجيل انقطاع الطالب (منقطع)"
+                                  className="p-1.5 rounded-md hover:bg-amber-100 text-amber-700 transition cursor-pointer"
+                                >
+                                  <UserMinus className="w-4 h-4" />
+                                </button>
+                              )
+                            )}
 
-                          {currentUser?.role === 'admin' && (
-                            <button
-                              onClick={() => setStudentToDeletePermanent(student)}
-                              title="حذف نهائي من النظام (للمدير)"
-                              className="p-1.5 rounded-md hover:bg-red-50 text-red-600 transition cursor-pointer"
-                            >
-                              <Trash2 className="w-4 h-4" />
-                            </button>
-                          )}
-                        </div>
-                      </td>
+                            {currentUser?.role === 'admin' && (
+                              <button
+                                onClick={() => setStudentToDeletePermanent(student)}
+                                title="حذف نهائي من النظام (للمدير)"
+                                className="p-1.5 rounded-md hover:bg-red-50 text-red-600 transition cursor-pointer"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            )}
+                          </div>
+                        </td>
 
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {/* شريط التنقل السفلي بين الصفحات */}
+        {totalPages > 1 && (
+          <div className="px-4 py-3 bg-[#FBF8F5] border-t border-[#E8DCCF] flex items-center justify-between gap-2 text-xs">
+            <button
+              type="button"
+              disabled={safeCurrentPage <= 1}
+              onClick={() => {
+                setCurrentPage(p => Math.max(1, p - 1));
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              className="px-3 py-1.5 rounded-lg border border-[#E8DCCF] bg-white text-[#4A2F18] font-bold disabled:opacity-40 hover:bg-[#F6EEE4] transition cursor-pointer flex items-center gap-1"
+            >
+              <ChevronRight className="w-4 h-4" />
+              <span>الصفحة السابقة</span>
+            </button>
+
+            <span className="font-bold text-[#4A2F18] tabular-nums">
+              صفحة {safeCurrentPage} من {totalPages}
+            </span>
+
+            <button
+              type="button"
+              disabled={safeCurrentPage >= totalPages}
+              onClick={() => {
+                setCurrentPage(p => Math.min(totalPages, p + 1));
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              className="px-3 py-1.5 rounded-lg border border-[#E8DCCF] bg-white text-[#4A2F18] font-bold disabled:opacity-40 hover:bg-[#F6EEE4] transition cursor-pointer flex items-center gap-1"
+            >
+              <span>الصفحة التالية</span>
+              <ChevronLeft className="w-4 h-4" />
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Modal Drop */}
