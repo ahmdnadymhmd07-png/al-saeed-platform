@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useApp } from '../context/AppContext';
 import { 
   LogIn, 
@@ -33,11 +33,24 @@ export type AuthViewMode = 'login' | 'forgot_password';
 const MAX_ATTEMPTS = 5;
 const LOCKOUT_SECONDS = 60;
 
+// توحيد صيغة الهاتف المصري للمقارنة (تحويل +20 / 0020 / 20 إلى 01xxxxxxxxx)
+const normalizeEgyptPhone = (phone?: string): string => {
+  let digits = String(phone || '').replace(/\D/g, '');
+  if (digits.startsWith('0020')) {
+    digits = `0${digits.slice(4)}`;
+  } else if (digits.startsWith('20') && digits.length === 12) {
+    digits = `0${digits.slice(2)}`;
+  } else if (digits.startsWith('1') && digits.length === 10) {
+    digits = `0${digits}`;
+  }
+  return digits;
+};
+
 export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
   const { 
     currentUser, 
     setCurrentUser, 
-    users, 
+    users = [], 
     updateUser, 
     settings 
   } = useApp();
@@ -64,22 +77,52 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
   const [managerPinInput, setManagerPinInput] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [showNewPassword, setShowNewPassword] = useState(false);
   const [recoveryError, setRecoveryError] = useState<string | null>(null);
   const [isPinRecoveryEnabled, setIsPinRecoveryEnabled] = useState<boolean>(false);
   const [checkingPinStatus, setCheckingPinStatus] = useState<boolean>(false);
 
+  const closeTimerRef = useRef<number | null>(null);
+  const isMountedRef = useRef<boolean>(false);
+
   useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      if (closeTimerRef.current) {
+        window.clearTimeout(closeTimerRef.current);
+        closeTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (closeTimerRef.current) {
+      window.clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
+
     if (isOpen) {
       setMode('login');
       setLoginError(null);
       setSuccessMessage(null);
       setRecoveryError(null);
       setPasswordInput('');
+      setShowPassword(false);
       setManagerPinInput('');
+      setNewPassword('');
+      setConfirmPassword('');
+      setShowNewPassword(false);
       setRecoveryIdentifier('');
       setSelectedUserForRecovery(null);
       setRecoveryStep(1);
       setIsSubmitting(false);
+
+      if (lockoutUntil && lockoutUntil <= Date.now()) {
+        setLockoutUntil(null);
+        setFailedAttempts(0);
+        setRemainingLockSeconds(0);
+      }
     }
   }, [isOpen]);
 
@@ -110,7 +153,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
 
   useEffect(() => {
     if (!lockoutUntil) return;
-    const timer = setInterval(() => {
+    const timer = window.setInterval(() => {
       const diff = Math.ceil((lockoutUntil - Date.now()) / 1000);
       if (diff <= 0) {
         setLockoutUntil(null);
@@ -120,7 +163,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
         setRemainingLockSeconds(diff);
       }
     }, 500);
-    return () => clearInterval(timer);
+    return () => window.clearInterval(timer);
   }, [lockoutUntil]);
 
   if (!isOpen) return null;
@@ -163,21 +206,31 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
       // 1. التحقق الأساسي عبر سيرفر Supabase (RPC آمن لا يكشف كلمة المرور)
       let authenticatedUser: User | null = await verifyStaffLoginRpc(rawIdentifier, trimmedPass);
 
-      // 2. بديل محلي فقط في حالة العمل بدون إنترنت أو الحسابات المحلية غير المرفوعة بعد
-      if (!authenticatedUser) {
-        const trimmedInput = rawIdentifier.toLowerCase();
-        const cleanedPhoneInput = rawIdentifier.replace(/\D/g, '');
-        const localFound = users.find(u => {
+      const trimmedInput = rawIdentifier.toLowerCase();
+      const normalizedPhoneInput = normalizeEgyptPhone(rawIdentifier);
+
+      const findLocalUserByIdentifier = () =>
+        users.find(u => {
           const matchUsername = u.username.toLowerCase() === trimmedInput;
-          const uPhone = u.phone ? u.phone.replace(/\D/g, '') : '';
-          const matchPhone = cleanedPhoneInput.length >= 10 && uPhone === cleanedPhoneInput;
+          const uPhoneNorm = normalizeEgyptPhone(u.phone);
+          const matchPhone = normalizedPhoneInput.length >= 10 && uPhoneNorm === normalizedPhoneInput;
           return matchUsername || matchPhone;
         });
 
+      if (authenticatedUser) {
+        const localMatch = users.find(u => u.id === authenticatedUser!.id) || findLocalUserByIdentifier();
+        if (localMatch) {
+          authenticatedUser = { ...localMatch, ...authenticatedUser };
+        }
+      } else {
+        // 2. بديل محلي فقط في حالة العمل بدون إنترنت أو الحسابات المحلية غير المرفوعة بعد
+        const localFound = findLocalUserByIdentifier();
         if (localFound && localFound.password && localFound.password.trim() === trimmedPass) {
           authenticatedUser = localFound;
         }
       }
+
+      if (!isMountedRef.current) return;
 
       if (!authenticatedUser) {
         registerFailedAttempt();
@@ -199,11 +252,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
       }
       setCurrentUser(authenticatedUser);
       setSuccessMessage(`مرحباً بك ${authenticatedUser.fullName}! تم تسجيل الدخول بنجاح.`);
-      setTimeout(() => {
-        onClose();
+      closeTimerRef.current = window.setTimeout(() => {
+        if (isMountedRef.current) onClose();
       }, 650);
     } finally {
-      setIsSubmitting(false);
+      if (isMountedRef.current) {
+        setIsSubmitting(false);
+      }
     }
   };
 
@@ -217,7 +272,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
     }
 
     const trimmed = recoveryIdentifier.trim().toLowerCase();
-    const cleanedPhone = recoveryIdentifier.replace(/\D/g, '');
+    const normalizedPhone = normalizeEgyptPhone(recoveryIdentifier);
 
     if (!trimmed) {
       setRecoveryError('يرجى إدخال اسم المستخدم أو رقم الهاتف المسجل.');
@@ -227,8 +282,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
     const found = users.find(u => {
       if (!u.active) return false;
       const matchUser = u.username.toLowerCase() === trimmed;
-      const uPhone = u.phone ? u.phone.replace(/\D/g, '') : '';
-      const matchPhone = cleanedPhone.length >= 10 && uPhone === cleanedPhone;
+      const uPhoneNorm = normalizeEgyptPhone(u.phone);
+      const matchPhone = normalizedPhone.length >= 10 && uPhoneNorm === normalizedPhone;
       return matchUser || matchPhone;
     });
 
@@ -264,6 +319,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
       const verifiedOnServer = await verifyMasterPinRpc(enteredPin);
       const verifiedLocally = localPin.length >= 6 && enteredPin === localPin;
 
+      if (!isMountedRef.current) return;
+
       if (!verifiedOnServer && !verifiedLocally) {
         registerFailedAttempt();
         setRecoveryError('رمز اعتماد الإدارة غير صحيح. تواصل مع المدير العام لإعادة تعيين كلمة المرور.');
@@ -273,7 +330,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
       setFailedAttempts(0);
       setRecoveryStep(3);
     } finally {
-      setIsSubmitting(false);
+      if (isMountedRef.current) {
+        setIsSubmitting(false);
+      }
     }
   };
 
@@ -302,13 +361,15 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
         trimmedNewPass
       );
 
-      // تحديث الحالة المحلية أيضاً
-      updateUser(selectedUserForRecovery.id, { password: trimmedNewPass });
+      if (!isMountedRef.current) return;
 
       if (!resetOk && typeof navigator !== 'undefined' && navigator.onLine) {
         setRecoveryError('تعذر تحديث كلمة المرور في قاعدة البيانات. تأكد من صحة رمز التفويض.');
         return;
       }
+
+      // تحديث الحالة المحلية أيضاً
+      updateUser(selectedUserForRecovery.id, { password: trimmedNewPass });
 
       try {
         localStorage.setItem('alsaeed_authenticated_user_id', selectedUserForRecovery.id);
@@ -317,39 +378,45 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
       }
       setCurrentUser({ ...selectedUserForRecovery, password: trimmedNewPass });
       setSuccessMessage('تم تحديث كلمة المرور وتفعيلها في قاعدة البيانات بنجاح!');
-      setTimeout(() => {
-        onClose();
+      closeTimerRef.current = window.setTimeout(() => {
+        if (isMountedRef.current) onClose();
       }, 850);
     } finally {
-      setIsSubmitting(false);
+      if (isMountedRef.current) {
+        setIsSubmitting(false);
+      }
     }
   };
 
   const generateWhatsAppHelpUrl = () => {
-    const rawPhone = (settings.phone || '').replace(/\D/g, '');
-    const waPhone = rawPhone.startsWith('01') ? `2${rawPhone}` : rawPhone.startsWith('20') ? rawPhone : `20${rawPhone}`;
+    let digits = (settings.phone || '').replace(/\D/g, '');
+    if (digits.startsWith('0020')) digits = digits.slice(2);
+    else if (digits.startsWith('01') && digits.length === 11) digits = `2${digits}`;
+    else if (digits.startsWith('1') && digits.length === 10) digits = `20${digits}`;
+
     const identifierText = selectedUserForRecovery
       ? `الاسم: ${selectedUserForRecovery.fullName}\nاسم المستخدم: ${selectedUserForRecovery.username}`
       : `البيانات المدخلة: ${recoveryIdentifier || 'غير محدد'}`;
     const text = `السلام عليكم ورحمة الله وبركاته،\nإدارة ${settings.schoolName} الموقرة،\nأرجو المساعدة في إعادة تعيين كلمة المرور لحسابي:\n${identifierText}\nوجزاكم الله خيراً.`;
-    return `https://wa.me/${waPhone}?text=${encodeURIComponent(text)}`;
+    return `https://wa.me/${digits}?text=${encodeURIComponent(text)}`;
   };
 
   const isLocked = Boolean(lockoutUntil && Date.now() < lockoutUntil);
+  const hasAdminWhatsApp = normalizeEgyptPhone(settings.phone).length >= 11;
 
   return (
     <div className="fixed inset-0 z-50 bg-black/65 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
-      <div className="bg-[#FFFFFF] w-full max-w-md rounded-2xl border border-[#E8DCCF] shadow-2xl overflow-hidden my-6 transition-all duration-300">
+      <div className="bg-[#FFFFFF] w-full max-w-md rounded-2xl border border-[#E8DCCF] shadow-2xl overflow-hidden my-auto transition-all duration-300">
         
         {/* Brand Header */}
-        <div className="bg-gradient-to-l from-[#361E10] via-[#4A2F18] to-[#603A1F] p-5 text-white relative">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <div className="relative">
+        <div className="bg-gradient-to-l from-[#361E10] via-[#4A2F18] to-[#603A1F] p-4 sm:p-5 text-white relative">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="relative shrink-0">
                 <img 
                   src={settings.logoUrl || '/school_logo.jpg'} 
                   alt="شعار المدرسة" 
-                  className="w-12 h-12 rounded-full object-cover border-2 border-[#D4AF37] shadow-md"
+                  className="w-11 h-11 sm:w-12 sm:h-12 rounded-full object-cover border-2 border-[#D4AF37] shadow-md"
                   referrerPolicy="no-referrer"
                   onError={(e) => { e.currentTarget.src = '/school_logo.jpg'; }}
                 />
@@ -357,12 +424,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
                   <Sparkles className="w-3 h-3" />
                 </span>
               </div>
-              <div>
-                <div className="flex items-center gap-2">
-                  <h3 className="text-sm sm:text-base font-extrabold tracking-tight">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                  <h3 className="text-sm sm:text-base font-extrabold tracking-tight truncate">
                     {settings.schoolName}
                   </h3>
-                  <span className="text-[10px] bg-[#D4AF37]/25 text-[#F6EEE4] border border-[#D4AF37]/40 px-2 py-0.5 rounded-full font-bold">
+                  <span className="text-[10px] bg-[#D4AF37]/25 text-[#F6EEE4] border border-[#D4AF37]/40 px-2 py-0.5 rounded-full font-bold shrink-0">
                     منصة السعيد
                   </span>
                 </div>
@@ -373,8 +440,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
             </div>
 
             <button 
+              type="button"
               onClick={onClose}
-              className="text-white/80 hover:text-white hover:bg-white/10 rounded-full w-8 h-8 flex items-center justify-center text-lg font-bold transition cursor-pointer"
+              className="text-white/80 hover:text-white hover:bg-white/10 rounded-full w-8 h-8 flex items-center justify-center text-lg font-bold transition cursor-pointer shrink-0"
               title="إغلاق"
             >
               ✕
@@ -408,7 +476,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
         </div>
 
         {/* Modal Body */}
-        <div className="p-6 space-y-4 text-xs">
+        <div className="p-4 sm:p-6 space-y-4 text-xs">
           
           {successMessage && (
             <div className="p-3.5 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl font-bold flex items-center gap-2.5">
@@ -428,17 +496,17 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
           {mode === 'login' && (
             <div className="space-y-4">
               {currentUser && (
-                <div className="p-3 bg-[#FBF8F5] rounded-xl border border-[#E8DCCF] flex items-center justify-between">
-                  <div className="flex items-center gap-2.5">
-                    <div className="w-8 h-8 rounded-full bg-[#4A2F18] text-[#D4AF37] flex items-center justify-center font-black text-xs">
+                <div className="p-3 bg-[#FBF8F5] rounded-xl border border-[#E8DCCF] flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="w-8 h-8 rounded-full bg-[#4A2F18] text-[#D4AF37] flex items-center justify-center font-black text-xs shrink-0">
                       {currentUser.fullName?.charAt(0) || 'م'}
                     </div>
-                    <div>
+                    <div className="min-w-0">
                       <span className="text-[10px] text-[#8C6D53] block">الحساب النشط حالياً:</span>
-                      <strong className="text-xs text-[#4A2F18]">{currentUser.fullName}</strong>
+                      <strong className="text-xs text-[#4A2F18] block truncate">{currentUser.fullName}</strong>
                     </div>
                   </div>
-                  <span className="text-[10px] font-bold bg-[#4A2F18] text-white px-2 py-0.5 rounded-md">
+                  <span className="text-[10px] font-bold bg-[#4A2F18] text-white px-2 py-0.5 rounded-md shrink-0">
                     {roleLabels[currentUser.role] || currentUser.role}
                   </span>
                 </div>
@@ -496,11 +564,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
                       autoComplete="current-password"
                       required
                       disabled={isLocked || isSubmitting}
-                      className="w-full px-3.5 py-2.5 border border-[#E8DCCF] rounded-xl bg-[#FBF8F5] font-bold text-[#4A2F18] focus:outline-hidden focus:border-[#B9895B] disabled:opacity-50"
+                      className="w-full pl-10 pr-3.5 py-2.5 border border-[#E8DCCF] rounded-xl bg-[#FBF8F5] font-bold text-[#4A2F18] focus:outline-hidden focus:border-[#B9895B] disabled:opacity-50"
                     />
                     <button
                       type="button"
                       onClick={() => setShowPassword(!showPassword)}
+                      title={showPassword ? 'إخفاء كلمة المرور' : 'إظهار كلمة المرور'}
                       className="absolute left-3 top-1/2 -translate-y-1/2 text-[#8C6D53] hover:text-[#4A2F18] cursor-pointer"
                     >
                       {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
@@ -523,12 +592,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
           {/* MODE 2: FORGOT PASSWORD */}
           {mode === 'forgot_password' && (
             <div className="space-y-4">
-              <div className="flex items-center justify-between px-2 text-[11px] font-bold text-[#8C6D53]">
+              <div className="flex items-center justify-between px-1 sm:px-2 text-[10px] sm:text-[11px] font-bold text-[#8C6D53]">
                 <span className={recoveryStep >= 1 ? 'text-[#4A2F18] font-black' : ''}>1. تحديد الحساب</span>
                 <span className="text-gray-300">←</span>
                 <span className={recoveryStep >= 2 ? 'text-[#4A2F18] font-black' : ''}>2. تفويض الإدارة</span>
                 <span className="text-gray-300">←</span>
-                <span className={recoveryStep >= 3 ? 'text-[#4A2F18] font-black' : ''}>3. تعيين كلمة المرور</span>
+                <span className={recoveryStep >= 3 ? 'text-[#4A2F18] font-black' : ''}>3. كلمة المرور الجديدة</span>
               </div>
 
               {recoveryError && (
@@ -573,15 +642,15 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
               {/* STEP 2: VERIFICATION BY MANAGER PIN */}
               {recoveryStep === 2 && selectedUserForRecovery && (
                 <div className="space-y-4">
-                  <div className="p-3 bg-[#F6EEE4] rounded-xl border border-[#E8DCCF] flex items-center justify-between">
-                    <div>
+                  <div className="p-3 bg-[#F6EEE4] rounded-xl border border-[#E8DCCF] flex items-center justify-between gap-2">
+                    <div className="min-w-0">
                       <span className="text-[10px] text-[#8C6D53] block">الحساب المستهدف:</span>
-                      <strong className="text-xs text-[#4A2F18]">{selectedUserForRecovery.fullName}</strong>
+                      <strong className="text-xs text-[#4A2F18] block truncate">{selectedUserForRecovery.fullName}</strong>
                     </div>
                     <button
                       type="button"
                       onClick={() => setRecoveryStep(1)}
-                      className="text-[11px] font-bold text-[#B9895B] hover:underline cursor-pointer"
+                      className="text-[11px] font-bold text-[#B9895B] hover:underline cursor-pointer shrink-0"
                     >
                       تغيير
                     </button>
@@ -603,6 +672,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
                         </p>
                         <input
                           type="password"
+                          inputMode="numeric"
                           value={managerPinInput}
                           onChange={(e) => setManagerPinInput(e.target.value)}
                           placeholder="••••••"
@@ -627,7 +697,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
                     </div>
                   )}
 
-                  {settings.phone && (
+                  {hasAdminWhatsApp && (
                     <div className="p-3 bg-emerald-50/70 border border-emerald-200 rounded-xl flex items-center justify-between gap-2">
                       <div>
                         <strong className="text-[11px] text-emerald-950 block">طلب المساعدة من الإدارة</strong>
@@ -662,15 +732,26 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
                     <label className="block font-bold text-[#4A2F18] mb-1">
                       كلمة المرور الجديدة (6 خانات على الأقل)
                     </label>
-                    <input
-                      type="password"
-                      value={newPassword}
-                      onChange={(e) => setNewPassword(e.target.value)}
-                      placeholder="أدخل كلمة مرور قوية"
-                      required
-                      disabled={isSubmitting}
-                      className="w-full px-3.5 py-2.5 border border-[#E8DCCF] rounded-xl bg-[#FBF8F5] font-bold text-[#4A2F18] focus:border-[#B9895B]"
-                    />
+                    <div className="relative">
+                      <input
+                        type={showNewPassword ? 'text' : 'password'}
+                        value={newPassword}
+                        onChange={(e) => setNewPassword(e.target.value)}
+                        placeholder="أدخل كلمة مرور قوية"
+                        autoComplete="new-password"
+                        required
+                        disabled={isSubmitting}
+                        className="w-full pl-10 pr-3.5 py-2.5 border border-[#E8DCCF] rounded-xl bg-[#FBF8F5] font-bold text-[#4A2F18] focus:border-[#B9895B]"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowNewPassword(!showNewPassword)}
+                        title={showNewPassword ? 'إخفاء كلمة المرور' : 'إظهار كلمة المرور'}
+                        className="absolute left-3 top-1/2 -translate-y-1/2 text-[#8C6D53] hover:text-[#4A2F18] cursor-pointer"
+                      >
+                        {showNewPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                      </button>
+                    </div>
                   </div>
 
                   <div>
@@ -678,10 +759,11 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
                       تأكيد كلمة المرور الجديدة
                     </label>
                     <input
-                      type="password"
+                      type={showNewPassword ? 'text' : 'password'}
                       value={confirmPassword}
                       onChange={(e) => setConfirmPassword(e.target.value)}
                       placeholder="أعد كتابة كلمة المرور"
+                      autoComplete="new-password"
                       required
                       disabled={isSubmitting}
                       className="w-full px-3.5 py-2.5 border border-[#E8DCCF] rounded-xl bg-[#FBF8F5] font-bold text-[#4A2F18] focus:border-[#B9895B]"
