@@ -47,13 +47,13 @@ const parseLocalDate = (dateStr: string): Date | null => {
 
 export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpenGateReport }) => {
   const { 
-    students, 
-    teachers, 
-    groups, 
-    studentAttendance, 
-    dues, 
-    sales, 
-    branches,
+    students = [], 
+    teachers = [], 
+    groups = [], 
+    studentAttendance = [], 
+    dues = [], 
+    sales = [], 
+    branches = [],
     selectedBranchId, 
     setSelectedBranchId,
     checkStudentBan,
@@ -76,13 +76,18 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
     const prevMonthName = new Intl.DateTimeFormat('ar-EG', { month: 'long', year: 'numeric' }).format(prevMonthDate);
     const currentYear = today.getFullYear();
 
+    const [safeStart, safeEnd] =
+      customStartDate && customEndDate && customStartDate > customEndDate
+        ? [customEndDate, customStartDate]
+        : [customStartDate, customEndDate];
+
     return {
       this_week: 'هذا الأسبوع الحالي',
       this_month: `هذا الشهر (${currentMonthName})`,
       last_month: `الشهر السابق (${prevMonthName})`,
       last_3_months: 'آخر 3 شهور',
       this_year: `العام الحالي (${currentYear})`,
-      custom: `فترة مخصصة (${customStartDate} إلى ${customEndDate})`
+      custom: `فترة مخصصة (${safeStart} إلى ${safeEnd})`
     } as Record<TimePeriod, string>;
   }, [today, customStartDate, customEndDate]);
 
@@ -121,11 +126,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
         break;
       }
       case 'custom': {
+        const rawStart = customStartDate || '2000-01-01';
+        const rawEnd = customEndDate || '2099-12-31';
+        const [startStr, endStr] = rawStart > rawEnd ? [rawEnd, rawStart] : [rawStart, rawEnd];
         return {
-          startStr: customStartDate || '2000-01-01',
-          endStr: customEndDate || '2099-12-31',
-          startMonth: (customStartDate || '2000-01').slice(0, 7),
-          endMonth: (customEndDate || '2099-12').slice(0, 7)
+          startStr,
+          endStr,
+          startMonth: startStr.slice(0, 7),
+          endMonth: endStr.slice(0, 7)
         };
       }
     }
@@ -215,7 +223,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
     );
   }, [studentAttendance, selectedBranchId, dateRange]);
 
-  const activeBranchObj = branches.find(b => b.id === selectedBranchId);
+  const activeBranchObj = useMemo(
+    () => branches.find(b => b.id === selectedBranchId),
+    [branches, selectedBranchId]
+  );
 
   const { presentRate, excusedRate, absentRate, totalAttRecords } = useMemo(() => {
     const total = filteredAttendance.length;
@@ -303,50 +314,131 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
     };
   }, [activeStudents]);
 
-  const branchesStats = useMemo(() => {
-    return branches.map(b => {
-      const bStudents = students.filter(s => s.branchId === b.id);
-      const bActiveStudents = bStudents.filter(s => s.status === 'active');
-      const bDroppedStudents = bStudents.filter(s => s.status === 'dropped');
-      const bTeachers = teachers.filter(t => t.branchId === b.id && t.active !== false);
-      const bGroups = groups.filter(g => g.branchId === b.id && g.active !== false);
-      const bDues = dues.filter(d => d.branchId === b.id && isMonthInRange(d.month));
-      const bSales = sales.filter(s => s.branchId === b.id && isDateInRange(s.date));
-      const bBannedCount = bActiveStudents.filter(s => bannedStudentIdsSet.has(s.id)).length;
-      
-      const bCollected = bDues.reduce((sum, d) => sum + d.paidAmount, 0);
-      const bSalesRevenue = bSales.reduce((sum, s) => sum + s.total, 0);
-      const bTotalCash = bCollected + bSalesRevenue;
-      const bTotalDue = bDues.reduce((sum, d) => sum + d.amount, 0);
-      const bArrears = Math.max(0, bTotalDue - bCollected);
-      const bCollectionRate = bTotalDue > 0 ? Math.round((bCollected / bTotalDue) * 100) : 100;
+  // تجميع إحصائيات كافة الفروع في دورة واحدة O(N) بدلاً من O(B * N)
+  const { branchesStats, maxBranchActive, totalBranchesCapacity } = useMemo(() => {
+    const accMap = new Map<string, {
+      studentsCount: number;
+      activeStudentsCount: number;
+      droppedStudentsCount: number;
+      bannedCount: number;
+      teachersCount: number;
+      groupsCount: number;
+      collected: number;
+      totalDue: number;
+      salesRevenue: number;
+      attTotal: number;
+      attPresent: number;
+    }>();
 
+    const ensure = (branchId?: string) => {
+      const key = branchId || '__default__';
+      let item = accMap.get(key);
+      if (!item) {
+        item = {
+          studentsCount: 0,
+          activeStudentsCount: 0,
+          droppedStudentsCount: 0,
+          bannedCount: 0,
+          teachersCount: 0,
+          groupsCount: 0,
+          collected: 0,
+          totalDue: 0,
+          salesRevenue: 0,
+          attTotal: 0,
+          attPresent: 0
+        };
+        accMap.set(key, item);
+      }
+      return item;
+    };
+
+    for (let i = 0; i < students.length; i++) {
+      const s = students[i];
+      const item = ensure(s.branchId);
+      item.studentsCount++;
+      if (s.status === 'active') {
+        item.activeStudentsCount++;
+        if (bannedStudentIdsSet.has(s.id)) item.bannedCount++;
+      } else if (s.status === 'dropped') {
+        item.droppedStudentsCount++;
+      }
+    }
+
+    for (let i = 0; i < teachers.length; i++) {
+      const t = teachers[i];
+      if (t.active !== false) ensure(t.branchId).teachersCount++;
+    }
+
+    for (let i = 0; i < groups.length; i++) {
+      const g = groups[i];
+      if (g.active !== false) ensure(g.branchId).groupsCount++;
+    }
+
+    for (let i = 0; i < dues.length; i++) {
+      const d = dues[i];
+      if (isMonthInRange(d.month)) {
+        const item = ensure(d.branchId);
+        item.collected += d.paidAmount;
+        item.totalDue += d.amount;
+      }
+    }
+
+    for (let i = 0; i < sales.length; i++) {
+      const s = sales[i];
+      if (isDateInRange(s.date)) {
+        ensure(s.branchId).salesRevenue += s.total;
+      }
+    }
+
+    for (let i = 0; i < studentAttendance.length; i++) {
+      const a = studentAttendance[i];
+      if (isDateInRange(a.date)) {
+        const item = ensure(a.branchId);
+        item.attTotal++;
+        if (a.status === 'present') item.attPresent++;
+      }
+    }
+
+    let maxActive = 100;
+    let totalCap = 0;
+
+    const stats = branches.map(b => {
+      const item = ensure(b.id);
+      const bTotalCash = item.collected + item.salesRevenue;
+      const bArrears = Math.max(0, item.totalDue - item.collected);
+      const bCollectionRate = item.totalDue > 0 ? Math.round((item.collected / item.totalDue) * 100) : 100;
       const bCapacity = b.capacity || 100;
-      const bOccupancy = Math.min(100, Math.round((bActiveStudents.length / bCapacity) * 100));
+      const bOccupancy = Math.min(100, Math.round((item.activeStudentsCount / bCapacity) * 100));
+      const bAttRate = item.attTotal > 0 ? Math.round((item.attPresent / item.attTotal) * 100) : 0;
 
-      const bAttRecords = studentAttendance.filter(a => a.branchId === b.id && isDateInRange(a.date));
-      const bPresentCount = bAttRecords.filter(a => a.status === 'present').length;
-      const bAttRate = bAttRecords.length > 0 ? Math.round((bPresentCount / bAttRecords.length) * 100) : 0;
+      if (item.activeStudentsCount > maxActive) maxActive = item.activeStudentsCount;
+      totalCap += bCapacity;
 
       return {
         branch: b,
-        studentsCount: bStudents.length,
-        activeStudentsCount: bActiveStudents.length,
-        droppedStudentsCount: bDroppedStudents.length,
-        teachersCount: bTeachers.length,
-        groupsCount: bGroups.length,
-        collected: bCollected,
-        salesRevenue: bSalesRevenue,
+        studentsCount: item.studentsCount,
+        activeStudentsCount: item.activeStudentsCount,
+        droppedStudentsCount: item.droppedStudentsCount,
+        teachersCount: item.teachersCount,
+        groupsCount: item.groupsCount,
+        collected: item.collected,
+        salesRevenue: item.salesRevenue,
         totalCash: bTotalCash,
-        totalDue: bTotalDue,
+        totalDue: item.totalDue,
         arrears: bArrears,
         collectionRate: bCollectionRate,
         capacity: bCapacity,
         occupancy: bOccupancy,
-        bannedCount: bBannedCount,
+        bannedCount: item.bannedCount,
         attendanceRate: bAttRate
       };
     });
+
+    return {
+      branchesStats: stats,
+      maxBranchActive: maxActive,
+      totalBranchesCapacity: totalCap
+    };
   }, [branches, students, teachers, groups, dues, sales, studentAttendance, bannedStudentIdsSet, dateRange]);
 
   const weeklyTrendData = useMemo(() => {
@@ -799,8 +891,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
 
               <div className="h-52 w-full flex items-end gap-2 sm:gap-3 pt-6 pb-2 px-2 sm:px-3 border border-[#F6EEE4] rounded-xl bg-[#FDFBF9]">
                 {branchesStats.map(stat => {
-                  const maxRef = Math.max(...branchesStats.map(s => s.activeStudentsCount), 100);
-                  const heightPct = Math.min(100, Math.max(15, Math.round((stat.activeStudentsCount / maxRef) * 100)));
+                  const heightPct = Math.min(100, Math.max(15, Math.round((stat.activeStudentsCount / maxBranchActive) * 100)));
                   const isSelected = selectedBranchId === stat.branch.id;
 
                   return (
@@ -838,7 +929,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
                   <span>انقر على أي عمود للفلترة الفورية</span>
                 </span>
                 <span className="font-bold text-[#4A2F18]">
-                  إجمالي السعة: {branches.reduce((acc, b) => acc + (b.capacity || 100), 0)} مقعد
+                  إجمالي السعة: {totalBranchesCapacity} مقعد
                 </span>
               </div>
             </div>
