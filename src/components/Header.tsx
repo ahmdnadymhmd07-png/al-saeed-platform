@@ -48,11 +48,14 @@ export const Header: React.FC<HeaderProps> = ({ onOpenGateReport }) => {
   const canViewAllBranches = currentUser?.branchIds?.includes('all') ?? false;
 
   const bannedCount = useMemo(() => {
-    return students.filter(s => {
-      if (s.status === 'left' || s.status === 'dropped') return false;
-      if (selectedBranchId !== 'all' && s.branchId !== selectedBranchId) return false;
-      return checkStudentBan(s.id).isBanned;
-    }).length;
+    let count = 0;
+    for (let i = 0; i < students.length; i++) {
+      const s = students[i];
+      if (s.status === 'left' || s.status === 'dropped') continue;
+      if (selectedBranchId !== 'all' && s.branchId !== selectedBranchId) continue;
+      if (checkStudentBan(s.id).isBanned) count++;
+    }
+    return count;
   }, [students, selectedBranchId, checkStudentBan]);
 
   const userAllowedBranches = useMemo(() => {
@@ -104,14 +107,14 @@ export const Header: React.FC<HeaderProps> = ({ onOpenGateReport }) => {
   }, [currentUser, selectedBranchId, setSelectedBranchId]);
 
   return (
-    <header className="sticky top-0 z-30 bg-[#FFFFFF] border-b border-[#E8DCCF] shadow-xs w-full">
+    <header className="sticky top-0 z-30 bg-[#FFFFFF] border-b border-[#E8DCCF] shadow-xs w-full max-w-full">
       {/* Subtle Golden Top Border */}
       <div className="h-1 bg-gradient-to-r from-[#4A2F18] via-[#D4AF37] to-[#4A2F18]" />
 
       <div className="max-w-7xl mx-auto px-3 sm:px-6 py-2 lg:py-2.5 flex flex-col lg:flex-row items-center justify-between gap-2 lg:gap-3 min-h-[56px] lg:min-h-[64px]">
         
         {/* Zone 1: Logo & School Name + Compact Mobile Actions */}
-        <div className="flex items-center gap-2 shrink-0 justify-between w-full lg:w-auto">
+        <div className="flex items-center gap-2 shrink-0 justify-between w-full lg:w-auto min-w-0">
           <div className="flex items-center gap-2 min-w-0">
             <div className="relative shrink-0">
               <img 
@@ -146,7 +149,7 @@ export const Header: React.FC<HeaderProps> = ({ onOpenGateReport }) => {
                 className="px-2 py-1.5 bg-red-50 text-red-700 border border-red-200 rounded-xl text-[10px] font-extrabold flex items-center gap-1 cursor-pointer"
                 title="كشف الممنوعين من الدخول"
               >
-                <ShieldAlert className="w-3.5 h-3.5 text-red-600 animate-pulse" />
+                <ShieldAlert className="w-3.5 h-3.5 text-red-600" />
                 <span className="tabular-nums">{bannedCount}</span>
               </button>
             )}
@@ -154,7 +157,7 @@ export const Header: React.FC<HeaderProps> = ({ onOpenGateReport }) => {
             <button
               type="button"
               onClick={() => setIsMobileControlsOpen(prev => !prev)}
-              className={`px-2.5 py-1.5 rounded-xl border text-[11px] font-bold flex items-center gap-1.5 transition cursor-pointer ${
+              className={`px-2.5 py-1.5 rounded-xl border text-[11px] font-bold flex items-center gap-1.5 cursor-pointer ${
                 isMobileControlsOpen
                   ? 'bg-[#4A2F18] text-white border-[#4A2F18]'
                   : 'bg-[#F6EEE4] text-[#4A2F18] border-[#E8DCCF]'
@@ -166,7 +169,7 @@ export const Header: React.FC<HeaderProps> = ({ onOpenGateReport }) => {
               ) : (
                 <SlidersHorizontal className="w-3.5 h-3.5 text-[#8C6D53]" />
               )}
-              <span className="max-w-[80px] truncate">{currentUser?.fullName?.split(' ')[0] || 'الحساب'}</span>
+              <span className="max-w-[75px] truncate">{currentUser?.fullName?.split(' ')[0] || 'الحساب'}</span>
             </button>
           </div>
         </div>
@@ -183,7 +186,7 @@ export const Header: React.FC<HeaderProps> = ({ onOpenGateReport }) => {
               {branchOptions.length <= 1 ? (
                 <span className="text-[#4A2F18] font-bold">{currentBranchLabel}</span>
               ) : (
-                <div className="flex-1 max-w-[210px]">
+                <div className="flex-1 min-w-0 max-w-[200px]">
                   <SearchableSelect
                     options={branchOptions}
                     value={selectedBranchId}
@@ -208,7 +211,7 @@ export const Header: React.FC<HeaderProps> = ({ onOpenGateReport }) => {
                   <span>المستخدم:</span>
                 </div>
                 {isAdmin ? (
-                  <div className="flex-1 max-w-[210px]">
+                  <div className="flex-1 min-w-0 max-w-[200px]">
                     <SearchableSelect
                       options={activeUserOptions}
                       value={currentUser.id}
@@ -341,7 +344,7 @@ export const Header: React.FC<HeaderProps> = ({ onOpenGateReport }) => {
                 title="عرض وطباعة كشف الممنوعين من الدخول اليوم للبوابة"
                 className="flex items-center gap-1.5 px-3 py-1.5 bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 rounded-xl text-xs font-bold transition cursor-pointer"
               >
-                <ShieldAlert className="w-3.5 h-3.5 text-red-600 animate-pulse" />
+                <ShieldAlert className="w-3.5 h-3.5 text-red-600" />
                 <span>{bannedCount} ممنوع</span>
                 <Printer className="w-3.5 h-3.5 mr-0.5" />
               </button>
