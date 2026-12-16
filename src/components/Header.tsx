@@ -1,6 +1,15 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
-import { ShieldAlert, Building2, UserCircle, Printer, LogIn, LogOut } from 'lucide-react';
+import { 
+  ShieldAlert, 
+  Building2, 
+  UserCircle, 
+  Printer, 
+  LogIn, 
+  LogOut, 
+  SlidersHorizontal,
+  X
+} from 'lucide-react';
 import { AuthModal } from './AuthModal';
 import { NavTab } from './Navigation';
 import { SearchableSelect, SearchableSelectOption } from '../views/StudentsView';
@@ -33,11 +42,11 @@ export const Header: React.FC<HeaderProps> = ({ onOpenGateReport }) => {
   } = useApp();
 
   const [isLoginModalOpen, setIsLoginModalOpen] = useState(false);
+  const [isMobileControlsOpen, setIsMobileControlsOpen] = useState(false);
 
   const isAdmin = currentUser?.role === 'admin';
   const canViewAllBranches = currentUser?.branchIds?.includes('all') ?? false;
 
-  // 1. حساب عدد الطلاب المقيدين فعلياً والممنوعين من الدخول (استبعاد left و dropped)
   const bannedCount = useMemo(() => {
     return students.filter(s => {
       if (s.status === 'left' || s.status === 'dropped') return false;
@@ -46,14 +55,12 @@ export const Header: React.FC<HeaderProps> = ({ onOpenGateReport }) => {
     }).length;
   }, [students, selectedBranchId, checkStudentBan]);
 
-  // 2. الفروع المصرح بها للمستخدم الحالي
   const userAllowedBranches = useMemo(() => {
     const allowedIds = currentUser?.branchIds || [];
     if (allowedIds.includes('all')) return branches;
     return branches.filter(b => allowedIds.includes(b.id));
   }, [branches, currentUser?.branchIds]);
 
-  // خيارات الفروع لـ SearchableSelect
   const branchOptions: SearchableSelectOption[] = useMemo(() => {
     const opts: SearchableSelectOption[] = [];
     if (canViewAllBranches) {
@@ -73,7 +80,6 @@ export const Header: React.FC<HeaderProps> = ({ onOpenGateReport }) => {
     return opts;
   }, [canViewAllBranches, branches.length, userAllowedBranches]);
 
-  // خيارات المستخدمين النشطين لـ SearchableSelect (تظهر للمدير فقط)
   const activeUserOptions: SearchableSelectOption[] = useMemo(() => {
     return users
       .filter(u => u.active)
@@ -84,7 +90,10 @@ export const Header: React.FC<HeaderProps> = ({ onOpenGateReport }) => {
       }));
   }, [users]);
 
-  // تحويل الفرع تلقائياً إذا لم يكن للمستخدم صلاحية على الفرع المختار
+  const currentBranchLabel = useMemo(() => {
+    return branchOptions.find(b => b.value === selectedBranchId)?.label || 'الفرع الرئيسي';
+  }, [branchOptions, selectedBranchId]);
+
   useEffect(() => {
     const allowedIds = currentUser?.branchIds || [];
     if (allowedIds.length > 0 && !allowedIds.includes('all')) {
@@ -99,66 +108,172 @@ export const Header: React.FC<HeaderProps> = ({ onOpenGateReport }) => {
       {/* Subtle Golden Top Border */}
       <div className="h-1 bg-gradient-to-r from-[#4A2F18] via-[#D4AF37] to-[#4A2F18]" />
 
-      <div className="max-w-7xl mx-auto px-3 sm:px-6 py-2.5 flex flex-col lg:flex-row items-center justify-between gap-3 min-h-[64px]">
+      <div className="max-w-7xl mx-auto px-3 sm:px-6 py-2 lg:py-2.5 flex flex-col lg:flex-row items-center justify-between gap-2 lg:gap-3 min-h-[56px] lg:min-h-[64px]">
         
-        {/* Zone 1: Logo & School Name */}
-        <div className="flex items-center gap-3 shrink-0 justify-between w-full lg:w-auto">
-          <div className="flex items-center gap-2.5">
+        {/* Zone 1: Logo & School Name + Compact Mobile Actions */}
+        <div className="flex items-center gap-2 shrink-0 justify-between w-full lg:w-auto">
+          <div className="flex items-center gap-2 min-w-0">
             <div className="relative shrink-0">
               <img 
                 src={settings?.logoUrl || '/school_logo.jpg'} 
                 alt="شعار المدرسة" 
-                className="w-10 h-10 rounded-full object-cover border-2 border-[#D4AF37] shadow-xs bg-white"
+                className="w-9 h-9 lg:w-10 lg:h-10 rounded-full object-cover border-2 border-[#D4AF37] shadow-xs bg-white"
                 referrerPolicy="no-referrer"
                 onError={(e) => { e.currentTarget.src = '/school_logo.jpg'; }}
               />
               <span 
-                className="absolute -bottom-0.5 -right-0.5 w-3 h-3 bg-emerald-500 border-2 border-white rounded-full" 
+                className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 lg:w-3 lg:h-3 bg-emerald-500 border-2 border-white rounded-full" 
                 title="النظام نشط" 
               />
             </div>
-            <div className="flex flex-col">
-              <span className="text-base sm:text-lg font-extrabold text-[#4A2F18] tracking-tight leading-tight">
+            <div className="flex flex-col min-w-0">
+              <span className="text-sm sm:text-lg font-extrabold text-[#4A2F18] tracking-tight leading-tight truncate">
                 {settings?.schoolName || 'مدرسة السعيد القرآنية'}
               </span>
-              <span className="text-[10px] sm:text-[11px] text-[#8C6D53] font-medium leading-tight">
-                {settings?.associationName}
+              <span className="text-[10px] text-[#8C6D53] font-medium leading-tight truncate">
+                <span className="lg:hidden">{currentBranchLabel}</span>
+                <span className="hidden lg:inline">{settings?.associationName}</span>
               </span>
             </div>
           </div>
 
-          {/* Mobile Gate Status Action */}
-          <div className="lg:hidden">
-            {bannedCount > 0 ? (
+          {/* Mobile Compact Controls */}
+          <div className="flex items-center gap-1.5 lg:hidden shrink-0">
+            {bannedCount > 0 && (
               <button
                 type="button"
                 onClick={onOpenGateReport}
-                className="px-2.5 py-1 bg-red-50 text-red-700 border border-red-200 rounded-lg text-[10px] font-bold flex items-center gap-1 cursor-pointer"
+                className="px-2 py-1.5 bg-red-50 text-red-700 border border-red-200 rounded-xl text-[10px] font-extrabold flex items-center gap-1 cursor-pointer"
+                title="كشف الممنوعين من الدخول"
               >
                 <ShieldAlert className="w-3.5 h-3.5 text-red-600 animate-pulse" />
-                <span>الممنوعون ({bannedCount})</span>
+                <span className="tabular-nums">{bannedCount}</span>
               </button>
-            ) : (
-              <span className="px-2.5 py-1 bg-emerald-50 text-emerald-800 border border-emerald-200 rounded-lg text-[10px] font-bold">
-                لا يوجد ممنوعون
-              </span>
             )}
+
+            <button
+              type="button"
+              onClick={() => setIsMobileControlsOpen(prev => !prev)}
+              className={`px-2.5 py-1.5 rounded-xl border text-[11px] font-bold flex items-center gap-1.5 transition cursor-pointer ${
+                isMobileControlsOpen
+                  ? 'bg-[#4A2F18] text-white border-[#4A2F18]'
+                  : 'bg-[#F6EEE4] text-[#4A2F18] border-[#E8DCCF]'
+              }`}
+              title="الفرع والحساب"
+            >
+              {isMobileControlsOpen ? (
+                <X className="w-3.5 h-3.5" />
+              ) : (
+                <SlidersHorizontal className="w-3.5 h-3.5 text-[#8C6D53]" />
+              )}
+              <span className="max-w-[80px] truncate">{currentUser?.fullName?.split(' ')[0] || 'الحساب'}</span>
+            </button>
           </div>
         </div>
 
-        {/* Zone 2: Branch & User Controls + Actions */}
-        <div className="flex flex-wrap items-center justify-end gap-2 w-full lg:w-auto text-xs">
+        {/* Mobile Collapsible Controls Drawer */}
+        {isMobileControlsOpen && (
+          <div className="lg:hidden w-full p-3 bg-[#FBF8F5] rounded-2xl border border-[#E8DCCF] space-y-2.5 text-xs">
+            {/* Branch Switcher */}
+            <div className="flex items-center justify-between gap-2 bg-white px-3 py-2 rounded-xl border border-[#E8DCCF]">
+              <div className="flex items-center gap-1.5 text-[#4A2F18] font-bold shrink-0">
+                <Building2 className="w-4 h-4 text-[#8C6D53]" />
+                <span>الفرع:</span>
+              </div>
+              {branchOptions.length <= 1 ? (
+                <span className="text-[#4A2F18] font-bold">{currentBranchLabel}</span>
+              ) : (
+                <div className="flex-1 max-w-[210px]">
+                  <SearchableSelect
+                    options={branchOptions}
+                    value={selectedBranchId}
+                    onChange={(val) => {
+                      setSelectedBranchId(val);
+                      setIsMobileControlsOpen(false);
+                    }}
+                    placeholder="اختر الفرع..."
+                    searchPlaceholder="بحث عن فرع..."
+                    emptyMessage="لا يوجد فرع مطابق"
+                    buttonClassName="w-full py-1 px-2 text-xs font-bold text-[#4A2F18] bg-[#F6EEE4] border-0 rounded-lg"
+                  />
+                </div>
+              )}
+            </div>
+
+            {/* User Switcher / Display */}
+            {currentUser && (
+              <div className="flex items-center justify-between gap-2 bg-white px-3 py-2 rounded-xl border border-[#E8DCCF]">
+                <div className="flex items-center gap-1.5 text-[#4A2F18] font-bold shrink-0">
+                  <UserCircle className="w-4 h-4 text-[#8C6D53]" />
+                  <span>المستخدم:</span>
+                </div>
+                {isAdmin ? (
+                  <div className="flex-1 max-w-[210px]">
+                    <SearchableSelect
+                      options={activeUserOptions}
+                      value={currentUser.id}
+                      onChange={(userId) => {
+                        const found = users.find(u => u.id === userId);
+                        if (found) {
+                          setCurrentUser(found);
+                          setIsMobileControlsOpen(false);
+                        }
+                      }}
+                      placeholder="اختر المستخدم..."
+                      searchPlaceholder="بحث بالاسم أو الوظيفة..."
+                      emptyMessage="لا يوجد مستخدم مطابق"
+                      buttonClassName="w-full py-1 px-2 text-xs font-bold text-[#4A2F18] bg-[#F6EEE4] border-0 rounded-lg"
+                    />
+                  </div>
+                ) : (
+                  <span className="font-bold text-[#4A2F18] truncate">
+                    {currentUser.fullName}
+                  </span>
+                )}
+              </div>
+            )}
+
+            {/* Mobile Quick Account Buttons */}
+            <div className="grid grid-cols-2 gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setIsMobileControlsOpen(false);
+                  setIsLoginModalOpen(true);
+                }}
+                className="flex items-center justify-center gap-1.5 py-2.5 px-3 bg-[#4A2F18] text-white rounded-xl font-bold text-xs cursor-pointer"
+              >
+                <LogIn className="w-3.5 h-3.5 text-[#D4AF37]" />
+                <span>تبديل الحساب</span>
+              </button>
+
+              {currentUser && (
+                <button
+                  type="button"
+                  onClick={logout}
+                  className="flex items-center justify-center gap-1.5 py-2.5 px-3 bg-red-600 text-white rounded-xl font-bold text-xs cursor-pointer"
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                  <span>تسجيل الخروج</span>
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* Zone 2: Desktop Controls */}
+        <div className="hidden lg:flex flex-wrap items-center justify-end gap-2 w-auto text-xs">
           
-          {/* Branch Switcher (SearchableSelect) */}
+          {/* Branch Switcher */}
           <div className="flex items-center gap-1.5 bg-[#F6EEE4] px-2.5 py-1 rounded-xl border border-[#E8DCCF]">
             <Building2 className="w-3.5 h-3.5 text-[#8C6D53] shrink-0" />
-            <span className="text-[#4A2F18] font-bold hidden sm:inline text-[11px]">الفرع:</span>
+            <span className="text-[#4A2F18] font-bold text-[11px]">الفرع:</span>
             {branchOptions.length <= 1 ? (
               <span className="text-[#4A2F18] font-bold text-xs px-1">
                 {branchOptions[0]?.label || 'الفرع الرئيسي'}
               </span>
             ) : (
-              <div className="min-w-[140px] sm:min-w-[175px]">
+              <div className="min-w-[175px]">
                 <SearchableSelect
                   options={branchOptions}
                   value={selectedBranchId}
@@ -172,13 +287,13 @@ export const Header: React.FC<HeaderProps> = ({ onOpenGateReport }) => {
             )}
           </div>
 
-          {/* User Switcher: للمدير (admin) فقط يظهر SearchableSelect، ولباقي الموظفين يظهر اسمهم الثابت */}
+          {/* User Switcher */}
           {currentUser && (
             isAdmin ? (
               <div className="flex items-center gap-1.5 bg-[#F6EEE4] px-2.5 py-1 rounded-xl border border-[#E8DCCF]">
                 <UserCircle className="w-3.5 h-3.5 text-[#8C6D53] shrink-0" />
-                <span className="text-[#4A2F18] font-bold hidden sm:inline text-[11px]">المستخدم:</span>
-                <div className="min-w-[155px] sm:min-w-[195px]">
+                <span className="text-[#4A2F18] font-bold text-[11px]">المستخدم:</span>
+                <div className="min-w-[195px]">
                   <SearchableSelect
                     options={activeUserOptions}
                     value={currentUser.id}
@@ -199,14 +314,14 @@ export const Header: React.FC<HeaderProps> = ({ onOpenGateReport }) => {
                 <span className="text-[#4A2F18] font-bold text-xs">
                   {currentUser.fullName}
                 </span>
-                <span className="text-[10px] text-[#8C6D53] font-semibold hidden sm:inline">
+                <span className="text-[10px] text-[#8C6D53] font-semibold">
                   ({ROLE_LABELS[currentUser.role] || currentUser.role})
                 </span>
               </div>
             )
           )}
 
-          {/* Switch Account / Login Portal Button */}
+          {/* Switch Account Button */}
           <button
             type="button"
             onClick={() => setIsLoginModalOpen(true)}
@@ -217,8 +332,8 @@ export const Header: React.FC<HeaderProps> = ({ onOpenGateReport }) => {
             <span>تبديل الحساب / تسجيل الدخول</span>
           </button>
 
-          {/* Banned Report Button (Desktop) */}
-          <div className="hidden lg:block shrink-0">
+          {/* Banned Report Button */}
+          <div className="shrink-0">
             {bannedCount > 0 ? (
               <button
                 type="button"
