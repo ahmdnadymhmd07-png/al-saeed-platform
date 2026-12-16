@@ -7,15 +7,27 @@ import {
   AlertCircle
 } from 'lucide-react';
 
+// دالة مساعدة لتطبيع النص العربي لتسهيل البحث (أ/إ/آ -> ا، ى -> ي، ة -> ه)
+const normalizeArabicSearch = (text: string): string => {
+  return String(text || '')
+    .toLowerCase()
+    .replace(/[\u064B-\u0652]/g, '')
+    .replace(/[أإآ]/g, 'ا')
+    .replace(/ى/g, 'ي')
+    .replace(/ة/g, 'ه')
+    .replace(/\s+/g, ' ')
+    .trim();
+};
+
 export const WhatsAppView: React.FC = () => {
   const { 
-    students, 
-    groups,
-    branches,
-    studentAttendance, 
-    dues, 
-    messageTemplates, 
-    messageLogs, 
+    students = [], 
+    groups = [],
+    branches = [],
+    studentAttendance = [], 
+    dues = [], 
+    messageTemplates = [], 
+    messageLogs = [], 
     logMessageSent, 
     settings, 
     selectedBranchId 
@@ -29,6 +41,15 @@ export const WhatsAppView: React.FC = () => {
   const getBranchName = (branchId?: string) => {
     if (!branchId) return 'الفرع الرئيسي';
     return branches.find(b => b.id === branchId)?.name || 'الفرع الرئيسي';
+  };
+
+  // دالة مساعدة لاستخراج اسم اليوم بالعربية من التاريخ YYYY-MM-DD
+  const getArabicDayName = (dateStr: string): string => {
+    const [y, m, d] = (dateStr || '').split('-').map(Number);
+    if (!y || !m || !d) return '';
+    const dateObj = new Date(y, m - 1, d);
+    const days = ['الأحد', 'الإثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
+    return days[dateObj.getDay()] || '';
   };
 
   // تنسيق الرقم المصري ليعمل مع wa.me (تحويل 01xxxxxxxxx إلى 201xxxxxxxxx)
@@ -55,9 +76,18 @@ export const WhatsAppView: React.FC = () => {
   const generateMessageText = (templateStr: string, vars: Record<string, string>) => {
     let result = templateStr;
     Object.keys(vars).forEach(key => {
-      result = result.replaceAll(`{${key}}`, vars[key]);
+      result = result.replaceAll(`{${key}}`, vars[key] ?? '');
     });
     return result;
+  };
+
+  // دالة مساعدة لمطابقة البحث بالاسم (مع تطبيع الهمزات) أو رقم الهاتف
+  const matchesStudentSearch = (name?: string, phone?: string): boolean => {
+    const q = normalizeArabicSearch(searchQuery);
+    if (!q) return true;
+    const nameMatch = normalizeArabicSearch(name || '').includes(q);
+    const phoneMatch = String(phone || '').includes(searchQuery.trim());
+    return nameMatch || phoneMatch;
   };
 
   // Find students absent on selectedDate
@@ -68,7 +98,7 @@ export const WhatsAppView: React.FC = () => {
       if (selectedBranchId !== 'all' && a.branchId !== selectedBranchId) return false;
       if (searchQuery.trim()) {
         const st = students.find(s => s.id === a.studentId);
-        if (!st?.fullName.toLowerCase().includes(searchQuery.toLowerCase())) return false;
+        if (!matchesStudentSearch(st?.fullName, st?.guardianPhone)) return false;
       }
       return true;
     });
@@ -82,7 +112,7 @@ export const WhatsAppView: React.FC = () => {
       if (selectedBranchId !== 'all' && a.branchId !== selectedBranchId) return false;
       if (searchQuery.trim()) {
         const st = students.find(s => s.id === a.studentId);
-        if (!st?.fullName.toLowerCase().includes(searchQuery.toLowerCase())) return false;
+        if (!matchesStudentSearch(st?.fullName, st?.guardianPhone)) return false;
       }
       return true;
     });
@@ -96,7 +126,7 @@ export const WhatsAppView: React.FC = () => {
       if (d.kind !== 'subscription') return false;
       if (searchQuery.trim()) {
         const st = students.find(s => s.id === d.studentId);
-        if (!st?.fullName.toLowerCase().includes(searchQuery.toLowerCase())) return false;
+        if (!matchesStudentSearch(st?.fullName, st?.guardianPhone)) return false;
       }
       return true;
     });
@@ -110,7 +140,7 @@ export const WhatsAppView: React.FC = () => {
         if (st && st.branchId !== selectedBranchId) return false;
       }
       if (searchQuery.trim()) {
-        if (!log.studentName.toLowerCase().includes(searchQuery.toLowerCase())) return false;
+        if (!matchesStudentSearch(log.studentName, log.phone)) return false;
       }
       return true;
     });
@@ -142,6 +172,8 @@ export const WhatsAppView: React.FC = () => {
     window.open(url, '_blank', 'noopener,noreferrer');
   };
 
+  const selectedDayArabic = useMemo(() => getArabicDayName(selectedDate), [selectedDate]);
+
   return (
     <div className="space-y-6">
       
@@ -151,7 +183,7 @@ export const WhatsAppView: React.FC = () => {
           <div>
             <h2 className="text-base font-bold text-[#4A2F18]">إشعارات ورسائل أولياء الأمور عبر واتساب</h2>
             <p className="text-xs text-[#8C6D53]">
-              توليد رسائل فورية مجهزة بروابط wa.me مباشرة دون الحاجة لحفظ الأرقام بالهاتف (يدعم المتغير {'{الفرع}'})
+              توليد رسائل فورية مجهزة بروابط wa.me مباشرة دون الحاجة لحفظ الأرقام بالهاتف (يدعم {'{اليوم}'} و{'{الفرع}'})
             </p>
           </div>
 
@@ -159,7 +191,7 @@ export const WhatsAppView: React.FC = () => {
             {/* اختيار التاريخ لتنبيهات الغياب والأعذار */}
             <div className="flex items-center gap-1.5 bg-[#F6EEE4] px-3 py-1.5 rounded-xl border border-[#E8DCCF] text-xs">
               <Calendar className="w-4 h-4 text-[#8C6D53]" />
-              <span className="font-bold text-[#4A2F18]">التاريخ:</span>
+              <span className="font-bold text-[#4A2F18]">التاريخ ({selectedDayArabic}):</span>
               <input
                 type="date"
                 value={selectedDate}
@@ -210,7 +242,7 @@ export const WhatsAppView: React.FC = () => {
           <Search className="w-4 h-4 absolute right-3 top-2 text-[#8C6D53]" />
           <input
             type="text"
-            placeholder="بحث باسم الطالب..."
+            placeholder="بحث باسم الطالب أو رقم ولي الأمر..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             className="w-full pl-3 pr-9 py-1.5 text-xs rounded-lg border border-[#E8DCCF] bg-[#FBF8F5]"
@@ -223,7 +255,7 @@ export const WhatsAppView: React.FC = () => {
         <div className="bg-[#FFFFFF] rounded-2xl border border-[#E8DCCF] overflow-hidden shadow-2xs">
           <div className="p-4 bg-[#F6EEE4] border-b border-[#E8DCCF] flex items-center justify-between">
             <h3 className="text-xs font-bold text-[#4A2F18]">
-              قائمة الطلاب الغائبين ليوم {selectedDate}
+              قائمة الطلاب الغائبين ليوم {selectedDayArabic} ({selectedDate})
             </h3>
             <span className="text-[11px] text-[#8C6D53]">
               الغياب بعذر متاح في تبويب «الغياب بعذر»
@@ -243,18 +275,20 @@ export const WhatsAppView: React.FC = () => {
                 const groupId = att.departmentId === 'tahfeez' ? student.tahfeezGroupId : student.tarbawiGroupId;
                 const groupName = groups.find(g => g.id === groupId)?.name || 'الحلقة المعتمدة';
                 const branchName = getBranchName(student.branchId || att.branchId);
+                const dayName = getArabicDayName(att.date || selectedDate);
                 const hasPhone = formatEgyptPhoneForWhatsApp(student.guardianPhone).length >= 11;
 
                 const hasSent = messageLogs.some(
-                  l => l.studentId === att.studentId && l.sentAt.startsWith(selectedDate) && l.text.includes(selectedDate)
+                  l => l.studentId === att.studentId && l.text.includes(selectedDate)
                 );
 
                 const defaultAbsentTpl =
-                  'السلام عليكم ورحمة الله وبركاته، ولي أمر الطالب/ ـة {اسم_الطالب} الكريم، نحيطكم علماً بتغيب نجلكم اليوم {التاريخ} عن مجموعة {المجموعة} في {القسم} ({الفرع}) بـ{اسم_المدرسة}. نرجو المتابعة وحثه على المواظبة.';
+                  'السلام عليكم ورحمة الله وبركاته 🌿\nولي أمر الطالب/ ـة *{اسم_الطالب}*،\n\nنحيطكم علماً بتسجيل غياب الطالب/ ـة عن الحضور:\n🗓️ *اليوم:* {اليوم}\n📅 *التاريخ:* {التاريخ}\n🏫 *الفرع:* {الفرع}\n📖 *القسم:* {القسم}\n🤍 *المجموعة:* {المجموعة}\n\nنرجو المتابعة وحثه/ها على المواظبة والالتزام.\n*إدارة {اسم_المدرسة}* 🕌';
                 const template = messageTemplates.find(t => t.type === 'absent')?.template || defaultAbsentTpl;
 
                 const msgText = generateMessageText(template, {
                   اسم_الطالب: student.fullName,
+                  اليوم: dayName,
                   التاريخ: selectedDate,
                   القسم: att.departmentId === 'tahfeez' ? 'قسم التحفيظ' : 'لقاء الجمعة التربوي',
                   المجموعة: groupName,
@@ -313,7 +347,7 @@ export const WhatsAppView: React.FC = () => {
         <div className="bg-[#FFFFFF] rounded-2xl border border-[#E8DCCF] overflow-hidden shadow-2xs">
           <div className="p-4 bg-[#F6EEE4] border-b border-[#E8DCCF] flex items-center justify-between">
             <h3 className="text-xs font-bold text-[#4A2F18]">
-              قائمة الطلاب الغائبين بعذر ليوم {selectedDate}
+              قائمة الطلاب الغائبين بعذر ليوم {selectedDayArabic} ({selectedDate})
             </h3>
             <span className="text-[11px] text-[#8C6D53]">
               إشعار قبول العذر ومتابعة استدراك ما فات الطالب
@@ -333,10 +367,11 @@ export const WhatsAppView: React.FC = () => {
                 const groupId = att.departmentId === 'tahfeez' ? student.tahfeezGroupId : student.tarbawiGroupId;
                 const groupName = groups.find(g => g.id === groupId)?.name || 'الحلقة المعتمدة';
                 const branchName = getBranchName(student.branchId || att.branchId);
+                const dayName = getArabicDayName(att.date || selectedDate);
                 const hasPhone = formatEgyptPhoneForWhatsApp(student.guardianPhone).length >= 11;
 
                 const hasSent = messageLogs.some(
-                  l => l.studentId === att.studentId && l.sentAt.startsWith(selectedDate) && l.text.includes(selectedDate)
+                  l => l.studentId === att.studentId && l.text.includes(selectedDate)
                 );
 
                 const rawReason = (
@@ -350,12 +385,13 @@ export const WhatsAppView: React.FC = () => {
                 const excuseClause = rawReason ? ` (سبب العذر: ${rawReason})` : '';
 
                 const defaultExcusedTpl =
-                  'السلام عليكم ورحمة الله وبركاته، ولي أمر الطالب/ ـة {اسم_الطالب} الكريم، نحيطكم علماً بتسجيل غياب نجلكم بعذر اليوم {التاريخ} عن مجموعة {المجموعة} في {القسم} ({الفرع}) بـ{اسم_المدرسة}{تفاصيل_العذر}. تم قبول العذر، ونرجو المتابعة وحثه على استدراك ما فاته.';
+                  'السلام عليكم ورحمة الله وبركاته 🌿\nولي أمر الطالب/ ـة *{اسم_الطالب}*،\n\nنحيطكم علماً بتسجيل غياب الطالب/ ـة *بعذر مقبول* وفق البيانات التالية:\n🗓️ *اليوم:* {اليوم}\n📅 *التاريخ:* {التاريخ}\n🏫 *الفرع:* {الفرع}\n📖 *القسم:* {القسم}\n🤍 *المجموعة:* {المجموعة}\n📝 *سبب العذر:* {العذر}\n\nنرجو متابعته وحثه/ها على استدراك ما فاته/ها.\n*إدارة {اسم_المدرسة}* 🕌';
                 const template =
                   messageTemplates.find(t => (t.type as string) === 'excused')?.template || defaultExcusedTpl;
 
                 const msgText = generateMessageText(template, {
                   اسم_الطالب: student.fullName,
+                  اليوم: dayName,
                   التاريخ: selectedDate,
                   القسم: att.departmentId === 'tahfeez' ? 'قسم التحفيظ' : 'لقاء الجمعة التربوي',
                   المجموعة: groupName,
