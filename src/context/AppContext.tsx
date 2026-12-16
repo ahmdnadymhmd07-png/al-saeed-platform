@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
+import React, { createContext, useContext, useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import {
   User,
   Branch,
@@ -87,10 +87,20 @@ const ORDERED_GRADES: { grade: string; stage: EducationalStage }[] = [
   { grade: 'خريج', stage: 'secondary_up' }
 ];
 
+const FEMALE_NAMES_SET = new Set([
+  'مودة', 'مي', 'ندى', 'منى', 'رضوى', 'هبة', 'شهد', 'جنى', 'ملك', 'أمل', 'نور',
+  'مريم', 'فاطمة', 'عائشة', 'خديجة', 'زينب', 'رقية', 'أم كلثوم', 'أسماء', 'هاجر',
+  'سارة', 'شيماء', 'إيمان', 'آية', 'آيات', 'ملاك', 'روان', 'ريناد', 'فريدة', 'منة',
+  'بسملة', 'تسنيم', 'رحمة', 'حبيبة', 'سلمى', 'سمية', 'جويرية', 'ياسمين', 'إسراء',
+  'دعاء', 'ميار', 'ميرنا', 'منار', 'مهرة', 'نداء', 'وفاء', 'صابرين', 'شرين', 'شيرين'
+]);
+
+const MALE_TAA_NAMES = new Set(['حمزة', 'طلحة', 'عبيدة', 'حذيفة']);
+
 // حساب معرف العام الدراسي الحالي (يبدأ من 1 سبتمبر كل عام، مثلاً: 2026-2027)
 const getCurrentAcademicYearKey = (date: Date = new Date()): string => {
   const year = date.getFullYear();
-  const month = date.getMonth() + 1; // 1 = يناير, 9 = سبتمبر
+  const month = date.getMonth() + 1;
   const startYear = month >= 9 ? year : year - 1;
   return `${startYear}-${startYear + 1}`;
 };
@@ -130,15 +140,8 @@ const normalizeStudent = (s: any): Student => {
   } else {
     const cleanName = String(s?.fullName || s?.full_name || '').trim().replace(/[\u064B-\u0652]/g, '');
     const firstName = cleanName.split(/\s+/)[0] || '';
-    const femaleNames = new Set([
-      'مودة', 'مي', 'ندى', 'منى', 'رضوى', 'هبة', 'شهد', 'جنى', 'ملك', 'أمل', 'نور',
-      'مريم', 'فاطمة', 'عائشة', 'خديجة', 'زينب', 'رقية', 'أم كلثوم', 'أسماء', 'هاجر',
-      'سارة', 'شيماء', 'إيمان', 'آية', 'آيات', 'ملاك', 'روان', 'ريناد', 'فريدة', 'منة',
-      'بسملة', 'تسنيم', 'رحمة', 'حبيبة', 'سلمى', 'سمية', 'جويرية', 'ياسمين', 'إسراء',
-      'دعاء', 'ميار', 'ميرنا', 'منار', 'مهرة', 'نداء', 'وفاء', 'صابرين', 'شرين', 'شيرين'
-    ]);
 
-    if (femaleNames.has(firstName) || (firstName.endsWith('ة') && !['حمزة', 'طلحة', 'عبيدة', 'حذيفة'].includes(firstName))) {
+    if (FEMALE_NAMES_SET.has(firstName) || (firstName.endsWith('ة') && !MALE_TAA_NAMES.has(firstName))) {
       gender = 'female';
     }
   }
@@ -287,6 +290,23 @@ function saveToStorage<T>(key: string, data: T) {
   }
 }
 
+// هوك لتأجيل الحفظ في localStorage ومنع تجميد الواجهة عند التعامل مع قوائم كبيرة
+function useDebouncedStorage<T>(key: string, data: T, delay = 600) {
+  const isFirstRun = useRef(true);
+  useEffect(() => {
+    if (isFirstRun.current) {
+      isFirstRun.current = false;
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      saveToStorage(key, data);
+    }, delay);
+    return () => window.clearTimeout(timer);
+  }, [key, data, delay]);
+}
+
+const EMPTY_BAN_INFO: StudentBanInfo = { isBanned: false, reasons: [] };
+
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [branches, setBranches] = useState<Branch[]>(() => loadFromStorage('branches', initialBranches));
   const [users, setUsers] = useState<User[]>(() => loadFromStorage('users', initialUsers));
@@ -352,7 +372,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const promotionCheckedRef = useRef(false);
 
-  const addAuditLog = (action: string, details: string) => {
+  const addAuditLog = useCallback((action: string, details: string) => {
     if (!currentUser) return;
     const entry: AuditLog = {
       id: 'al_' + Date.now() + Math.random().toString(36).substring(2, 6),
@@ -363,10 +383,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       timestamp: new Date().toISOString()
     };
     setAuditLogs(prev => [entry, ...prev]);
-  };
+  }, [currentUser]);
 
   // دالة ترقية صفوف الطلاب إلى العام الدراسي التالي
-  const promoteStudentsToNextGrade = async (academicYearLabel?: string): Promise<number> => {
+  const promoteStudentsToNextGrade = useCallback(async (academicYearLabel?: string): Promise<number> => {
     const yearLabel = academicYearLabel || getCurrentAcademicYearKey();
     const now = new Date().toISOString();
     let promotedCount = 0;
@@ -406,7 +426,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
 
     return promotedCount;
-  };
+  }, [students, addAuditLog]);
 
   // فحص تلقائي لبدء العام الدراسي الجديد في 1 سبتمبر من كل عام
   const checkAndRunSeptemberPromotion = async (currentStudentsList: Student[]) => {
@@ -479,7 +499,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return digits;
   };
 
-  const login = async (usernameOrPhone: string, password?: string): Promise<boolean> => {
+  const login = useCallback(async (usernameOrPhone: string, password?: string): Promise<boolean> => {
     const rawInput = usernameOrPhone.trim();
     const trimmed = rawInput.toLowerCase();
     const normalizedInputPhone = normalizePhoneForMatch(rawInput);
@@ -489,7 +509,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return false;
     }
 
-    // 1) التحقق عبر سيرفر Supabase RPC (الأولوية الأساسية لأن عمود password محمي ولا يُحمَّل للمتصفح)
     try {
       const rpcUser = await verifyStaffLoginRpc(rawInput, trimmedPass);
       if (rpcUser && rpcUser.active) {
@@ -504,7 +523,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return true;
       }
 
-      // لو الإدخال رقم موبايل بصيغة مختلفة، نجرب الصيغة الموحدة 01xxxxxxxxx مع السيرفر
       if (normalizedInputPhone && normalizedInputPhone !== rawInput) {
         const rpcUserNorm = await verifyStaffLoginRpc(normalizedInputPhone, trimmedPass);
         if (rpcUserNorm && rpcUserNorm.active) {
@@ -517,7 +535,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       // في حالة عدم توفر الإنترنت ننتقل للتحقق المحلي أدناه
     }
 
-    // 2) التحقق المحلي الاحتياطي (في حالة العمل أوفلاين أو وجود كلمة المرور محلياً)
     const found = users.find(u => {
       const uName = (u.username || '').trim().toLowerCase();
       const uPhone = (u.phone || '').trim();
@@ -545,9 +562,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     window.location.reload();
     return true;
-  };
+  }, [users]);
 
-  const logout = () => {
+  const logout = useCallback(() => {
     if (currentUser) {
       addAuditLog('تسجيل خروج', `تسجيل خروج المستخدم ${currentUser.fullName}`);
     }
@@ -558,9 +575,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       // ignore
     }
     window.location.reload();
-  };
+  }, [currentUser, addAuditLog]);
 
-  const clearMockData = () => {
+  const clearMockData = useCallback(() => {
     setStudents([]);
     setFamilies([]);
     setStudentAttendance([]);
@@ -588,13 +605,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     saveToStorage('auditLogs', []);
 
     addAuditLog('مسح البيانات الوهمية', 'تم مسح وتفريغ كافة البيانات المؤقتة والوهمية من المنصة بنجاح.');
-  };
+  }, [addAuditLog]);
 
   const [isSupabaseConnected, setIsSupabaseConnected] = useState<boolean>(false);
   const [isSyncing, setIsSyncing] = useState<boolean>(false);
   const [syncStatusMessage, setSyncStatusMessage] = useState<string>('جارٍ الاتصال بقاعدة بيانات Supabase...');
 
-  const fetchFromSupabase = async (): Promise<{ success: boolean; message: string }> => {
+  const fetchFromSupabase = useCallback(async (): Promise<{ success: boolean; message: string }> => {
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
       const pending = getPendingSyncCount();
       setIsSupabaseConnected(false);
@@ -718,9 +735,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       await checkAndRunSeptemberPromotion(students);
       return { success: false, message: err?.message || 'خطأ في الاتصال' };
     }
-  };
+  }, []);
 
-  const seedInitialDataToSupabase = async (): Promise<{ success: boolean; message: string }> => {
+  const seedInitialDataToSupabase = useCallback(async (): Promise<{ success: boolean; message: string }> => {
     setIsSyncing(true);
     setSyncStatusMessage('جارٍ رفع ومزامنة كافة البيانات الأولية إلى Supabase...');
     try {
@@ -757,11 +774,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setSyncStatusMessage('تعذر رفع البيانات.');
       return { success: false, message: err?.message || 'تعذر الرفع' };
     }
-  };
+  }, [
+    settings, departments, branches, users, teachers, groups, families, students,
+    studentAttendance, teacherAttendance, disciplineCases, dues, payments,
+    storeItems, sales, pointsLedger, rewards, rewardGrants, messageTemplates,
+    messageLogs, studentNotes, auditLogs, addAuditLog
+  ]);
 
   useEffect(() => {
     fetchFromSupabase();
-  }, []);
+  }, [fetchFromSupabase]);
 
   useEffect(() => {
     const hasExcused = messageTemplates.some(t => (t.type as string) === 'excused');
@@ -793,103 +815,156 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
     };
-  }, []);
+  }, [fetchFromSupabase]);
 
-  useEffect(() => { saveToStorage('branches', branches); }, [branches]);
-  useEffect(() => { saveToStorage('users', users); }, [users]);
-  useEffect(() => { saveToStorage('departments', departments); }, [departments]);
-  useEffect(() => { saveToStorage('teachers', teachers); }, [teachers]);
-  useEffect(() => { saveToStorage('groups', groups); }, [groups]);
-  useEffect(() => { saveToStorage('students', students); }, [students]);
-  useEffect(() => { saveToStorage('families', families); }, [families]);
-  useEffect(() => { saveToStorage('studentAttendance', studentAttendance); }, [studentAttendance]);
-  useEffect(() => { saveToStorage('teacherAttendance', teacherAttendance); }, [teacherAttendance]);
-  useEffect(() => { saveToStorage('disciplineCases', disciplineCases); }, [disciplineCases]);
-  useEffect(() => { saveToStorage('studentNotes', studentNotes); }, [studentNotes]);
-  useEffect(() => { saveToStorage('dues', dues); }, [dues]);
-  useEffect(() => { saveToStorage('payments', payments); }, [payments]);
-  useEffect(() => { saveToStorage('storeItems', storeItems); }, [storeItems]);
-  useEffect(() => { saveToStorage('sales', sales); }, [sales]);
-  useEffect(() => { saveToStorage('pointsLedger', pointsLedger); }, [pointsLedger]);
-  useEffect(() => { saveToStorage('rewards', rewards); }, [rewards]);
-  useEffect(() => { saveToStorage('rewardGrants', rewardGrants); }, [rewardGrants]);
-  useEffect(() => { saveToStorage('messageTemplates', messageTemplates); }, [messageTemplates]);
-  useEffect(() => { saveToStorage('messageLogs', messageLogs); }, [messageLogs]);
-  useEffect(() => { saveToStorage('auditLogs', auditLogs); }, [auditLogs]);
-  useEffect(() => { saveToStorage('settings', settings); }, [settings]);
+  // تخزين مؤجل غير حاجب للشاشة (Debounced)
+  useDebouncedStorage('branches', branches);
+  useDebouncedStorage('users', users);
+  useDebouncedStorage('departments', departments);
+  useDebouncedStorage('teachers', teachers);
+  useDebouncedStorage('groups', groups);
+  useDebouncedStorage('students', students);
+  useDebouncedStorage('families', families);
+  useDebouncedStorage('studentAttendance', studentAttendance);
+  useDebouncedStorage('teacherAttendance', teacherAttendance);
+  useDebouncedStorage('disciplineCases', disciplineCases);
+  useDebouncedStorage('studentNotes', studentNotes);
+  useDebouncedStorage('dues', dues);
+  useDebouncedStorage('payments', payments);
+  useDebouncedStorage('storeItems', storeItems);
+  useDebouncedStorage('sales', sales);
+  useDebouncedStorage('pointsLedger', pointsLedger);
+  useDebouncedStorage('rewards', rewards);
+  useDebouncedStorage('rewardGrants', rewardGrants);
+  useDebouncedStorage('messageTemplates', messageTemplates);
+  useDebouncedStorage('messageLogs', messageLogs);
+  useDebouncedStorage('auditLogs', auditLogs);
+  useDebouncedStorage('settings', settings);
 
-  const getStudentAbsenceCountThisMonth = (studentId: string, month = new Date().toISOString().slice(0, 7)) => {
+  // =========================================================================
+  // فهرسة سريعة O(1) للبيانات المتكررة (حل مشكلة التقل مع الأعداد الكبيرة)
+  // =========================================================================
+
+  // 1. خريطة نقاط كل طالب
+  const pointsByStudentIdMap = useMemo(() => {
+    const map = new Map<string, number>();
+    for (let i = 0; i < pointsLedger.length; i++) {
+      const p = pointsLedger[i];
+      map.set(p.studentId, (map.get(p.studentId) || 0) + p.points);
+    }
+    return map;
+  }, [pointsLedger]);
+
+  // 2. خريطة غيابات الشهر الحالي لكل طالب
+  const currentMonthStr = new Date().toISOString().slice(0, 7);
+  const currentMonthAbsenceMap = useMemo(() => {
+    const map = new Map<string, number>();
+    for (let i = 0; i < studentAttendance.length; i++) {
+      const a = studentAttendance[i];
+      if (a.status === 'absent' && a.date.startsWith(currentMonthStr)) {
+        map.set(a.studentId, (map.get(a.studentId) || 0) + 1);
+      }
+    }
+    return map;
+  }, [studentAttendance, currentMonthStr]);
+
+  // 3. خريطة حالات المنع لكل طالب (تحسب مرة واحدة بدل آلاف المرات في كل ريندر)
+  const banInfoByStudentIdMap = useMemo(() => {
+    const map = new Map<string, StudentBanInfo>();
+
+    // تجميع حالات الانضباط المفتوحة والموقوفة
+    const suspendedCaseByStudent = new Map<string, DisciplineCase>();
+    const openCaseByStudent = new Map<string, DisciplineCase>();
+    for (let i = 0; i < disciplineCases.length; i++) {
+      const c = disciplineCases[i];
+      if (c.level === 3 && c.status === 'suspended') {
+        suspendedCaseByStudent.set(c.studentId, c);
+      } else if (c.status === 'open' && (c.level === 1 || c.level === 2)) {
+        openCaseByStudent.set(c.studentId, c);
+      }
+    }
+
+    // فهرسة المستحقات بالمعرف وبمعرف الطالب
+    const dueById = new Map<string, Due>();
+    const unpaidSubRemainingByStudent = new Map<string, number>();
+    const today = new Date();
+    const currentMonth = today.toISOString().slice(0, 7);
+    const isPastGrace = today.getDate() > (settings.dueDay + settings.graceDays);
+
+    for (let i = 0; i < dues.length; i++) {
+      const d = dues[i];
+      dueById.set(d.id, d);
+      if (isPastGrace && d.kind === 'subscription' && d.status !== 'paid' && d.month <= currentMonth) {
+        const rem = d.amount - d.paidAmount;
+        unpaidSubRemainingByStudent.set(d.studentId, (unpaidSubRemainingByStudent.get(d.studentId) || 0) + rem);
+      }
+    }
+
+    for (let i = 0; i < students.length; i++) {
+      const student = students[i];
+      const reasons: string[] = [];
+      let banType: StudentBanInfo['type'] = undefined;
+
+      if (student.status === 'suspended') {
+        const discCase = suspendedCaseByStudent.get(student.id);
+        reasons.push(`فصل مؤقت لمدة شهرين لتجاوز 10 غيابات (تاريخ العودة: ${discCase?.suspendedTo || 'غير محدد'})`);
+        banType = 'discipline_l3';
+      }
+
+      const activeCase = openCaseByStudent.get(student.id);
+      if (activeCase) {
+        if (activeCase.level === 1) {
+          reasons.push('استدعاء ولي الأمر (تجاوز 6 غيابات بدون عذر) — بانتظار حضور ولي الأمر');
+          banType = 'discipline_l1';
+        } else if (activeCase.level === 2) {
+          const fineDue = activeCase.fineDueId ? dueById.get(activeCase.fineDueId) : undefined;
+          const fineUnpaid = fineDue && fineDue.status !== 'paid';
+          reasons.push(`استدعاء وغرامة انضباط 50 ج (تجاوز 8 غيابات)${fineUnpaid ? ' — الغرامة مستحقة السداد' : ''}`);
+          banType = 'discipline_l2';
+        }
+      }
+
+      if (isPastGrace) {
+        const totalRemaining = unpaidSubRemainingByStudent.get(student.id) || 0;
+        if (totalRemaining > 0) {
+          reasons.push(`تأخر سداد الاشتراك بعد انتهاء مهلة السماح (المتبقي: ${totalRemaining} ج)`);
+          if (!banType) banType = 'unpaid_due';
+        }
+      }
+
+      if (reasons.length > 0) {
+        map.set(student.id, {
+          isBanned: true,
+          reasons,
+          type: banType,
+          details: reasons.join(' • ')
+        });
+      }
+    }
+
+    return map;
+  }, [students, disciplineCases, dues, settings.dueDay, settings.graceDays]);
+
+  const getStudentAbsenceCountThisMonth = useCallback((studentId: string, month = currentMonthStr) => {
+    if (month === currentMonthStr) {
+      return currentMonthAbsenceMap.get(studentId) || 0;
+    }
     return studentAttendance.filter(a => 
       a.studentId === studentId && 
       a.date.startsWith(month) && 
       a.status === 'absent'
     ).length;
-  };
+  }, [currentMonthAbsenceMap, currentMonthStr, studentAttendance]);
 
-  const getStudentPoints = (studentId: string) => {
-    const entries = pointsLedger.filter(p => p.studentId === studentId);
-    return entries.reduce((acc, curr) => acc + curr.points, 0);
-  };
+  const getStudentPoints = useCallback((studentId: string) => {
+    return pointsByStudentIdMap.get(studentId) || 0;
+  }, [pointsByStudentIdMap]);
 
-  const checkStudentBan = (studentId: string): StudentBanInfo => {
-    const student = students.find(s => s.id === studentId);
-    if (!student) return { isBanned: false, reasons: [] };
+  const checkStudentBan = useCallback((studentId: string): StudentBanInfo => {
+    return banInfoByStudentIdMap.get(studentId) || EMPTY_BAN_INFO;
+  }, [banInfoByStudentIdMap]);
 
-    const reasons: string[] = [];
-    let banType: StudentBanInfo['type'] = undefined;
-
-    if (student.status === 'suspended') {
-      const discCase = disciplineCases.find(c => c.studentId === studentId && c.level === 3 && c.status === 'suspended');
-      reasons.push(`فصل مؤقت لمدة شهرين لتجاوز 10 غيابات (تاريخ العودة: ${discCase?.suspendedTo || 'غير محدد'})`);
-      banType = 'discipline_l3';
-    }
-
-    const activeCase = disciplineCases.find(c => 
-      c.studentId === studentId && 
-      c.status === 'open' && 
-      (c.level === 1 || c.level === 2)
-    );
-
-    if (activeCase) {
-      if (activeCase.level === 1) {
-        reasons.push('استدعاء ولي الأمر (تجاوز 6 غيابات بدون عذر) — بانتظار حضور ولي الأمر');
-        banType = 'discipline_l1';
-      } else if (activeCase.level === 2) {
-        const fineDue = dues.find(d => d.id === activeCase.fineDueId);
-        const fineUnpaid = fineDue && fineDue.status !== 'paid';
-        reasons.push(`استدعاء وغرامة انضباط 50 ج (تجاوز 8 غيابات)${fineUnpaid ? ' — الغرامة مستحقة السداد' : ''}`);
-        banType = 'discipline_l2';
-      }
-    }
-
-    const today = new Date();
-    const currentMonth = today.toISOString().slice(0, 7);
-    const dayOfMonth = today.getDate();
-    const cutoffDay = settings.dueDay + settings.graceDays;
-
-    if (dayOfMonth > cutoffDay) {
-      const unpaidDues = dues.filter(d => 
-        d.studentId === studentId && 
-        d.kind === 'subscription' && 
-        d.status !== 'paid' &&
-        d.month <= currentMonth
-      );
-      if (unpaidDues.length > 0) {
-        const totalRemaining = unpaidDues.reduce((sum, d) => sum + (d.amount - d.paidAmount), 0);
-        reasons.push(`تأخر سداد الاشتراك بعد انتهاء مهلة السماح (المتبقي: ${totalRemaining} ج)`);
-        if (!banType) banType = 'unpaid_due';
-      }
-    }
-
-    return {
-      isBanned: reasons.length > 0,
-      reasons,
-      type: banType,
-      details: reasons.join(' • ')
-    };
-  };
-
-  const addStudent = async (studentData: Omit<Student, 'id' | 'createdAt' | 'updatedAt'>): Promise<Student> => {
+  const addStudent = useCallback(async (studentData: Omit<Student, 'id' | 'createdAt' | 'updatedAt'>): Promise<Student> => {
     let finalFamilyId: string | undefined = undefined;
 
     try {
@@ -953,9 +1028,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       alert('حدث خطأ أثناء حفظ البيانات: ' + (err?.message || 'خطأ غير معروف'));
       throw err;
     }
-  };
+  }, [families, students, addAuditLog]);
 
-  const updateStudent = async (id: string, updates: Partial<Student>): Promise<void> => {
+  const updateStudent = useCallback(async (id: string, updates: Partial<Student>): Promise<void> => {
     let targetStudent: Student | undefined;
 
     setStudents(prev => {
@@ -968,9 +1043,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       await upsertRecord('students', mappers.student.toDb(targetStudent));
     }
     addAuditLog('تعديل بيانات طالب', `تعديل بيانات الطالب رقم ${id}`);
-  };
+  }, [addAuditLog]);
 
-  const deleteStudent = (id: string, permanent: boolean = false) => {
+  const deleteStudent = useCallback((id: string, permanent: boolean = false) => {
     if (permanent) {
       setStudents(prev => prev.filter(s => s.id !== id));
       deleteRecord('students', id);
@@ -986,9 +1061,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       });
       addAuditLog('حذف ناعم لطالب', `تغيير حالة الطالب ${id} إلى مغادر`);
     }
-  };
+  }, [addAuditLog]);
 
-  const setStudentDropped = (id: string, reason: string) => {
+  const setStudentDropped = useCallback((id: string, reason: string) => {
     const now = new Date().toISOString();
     setStudents(prev => {
       const updatedList = prev.map(s => s.id === id ? { 
@@ -1005,9 +1080,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return updatedList;
     });
     addAuditLog('تسجيل انقطاع طالب', `تسجيل الطالب ${id} كمنقطع بسبب: ${reason}`);
-  };
+  }, [addAuditLog]);
 
-  const reactivateStudent = (id: string) => {
+  const reactivateStudent = useCallback((id: string) => {
     const now = new Date().toISOString();
     setStudents(prev => {
       const updatedList = prev.map(s => s.id === id ? { 
@@ -1024,9 +1099,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return updatedList;
     });
     addAuditLog('إعادة قيد طالب', `إعادة قيد وتنشيط الطالب ${id}`);
-  };
+  }, [addAuditLog]);
 
-  const saveStudentAttendanceBatch = (records: { 
+  const saveStudentAttendanceBatch = useCallback((records: { 
     studentId: string; 
     departmentId: string; 
     groupId: string; 
@@ -1040,17 +1115,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const pointsToAward: PointsEntry[] = [];
     const pointsToRemoveIds: string[] = [];
 
+    const studentBranchMap = new Map<string, string>();
+    for (let i = 0; i < students.length; i++) {
+      studentBranchMap.set(students[i].id, students[i].branchId);
+    }
+
     setStudentAttendance(prev => {
       const updated = [...prev];
+      const indexMap = new Map<string, number>();
+      for (let i = 0; i < updated.length; i++) {
+        const a = updated[i];
+        indexMap.set(`${a.studentId}_${a.departmentId}_${a.date}`, i);
+      }
+
       records.forEach(rec => {
-        const existingIdx = updated.findIndex(a => 
-          a.studentId === rec.studentId && 
-          a.departmentId === rec.departmentId && 
-          a.date === rec.date
-        );
+        const key = `${rec.studentId}_${rec.departmentId}_${rec.date}`;
+        const existingIdx = indexMap.get(key);
         const recordEntry: StudentAttendance = {
-          id: existingIdx >= 0 ? updated[existingIdx].id : `att_${rec.studentId}_${rec.departmentId}_${rec.date}`,
-          branchId: selectedBranchId === 'all' ? (students.find(s => s.id === rec.studentId)?.branchId || 'b1') : selectedBranchId,
+          id: existingIdx !== undefined ? updated[existingIdx].id : `att_${rec.studentId}_${rec.departmentId}_${rec.date}`,
+          branchId: selectedBranchId === 'all' ? (studentBranchMap.get(rec.studentId) || 'b1') : selectedBranchId,
           studentId: rec.studentId,
           departmentId: rec.departmentId,
           groupId: rec.groupId,
@@ -1061,9 +1144,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           createdAt: now
         };
         affectedAttendance.push(recordEntry);
-        if (existingIdx >= 0) {
+        if (existingIdx !== undefined) {
           updated[existingIdx] = recordEntry;
         } else {
+          indexMap.set(key, updated.length);
           updated.push(recordEntry);
         }
       });
@@ -1074,7 +1158,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       insertBatch('student_attendance', affectedAttendance.map(mappers.studentAttendance.toDb));
     }
 
-    // منح نقطة حضور واحدة فقط لكل طالب في اليوم/القسم، وسحبها تلقائياً عند تغيير الحالة إلى غائب أو بعذر
     records.forEach(rec => {
       const deterministicPointId = `pt_${rec.studentId}_${rec.departmentId}_${rec.date}`;
       const existingPointsForDay = pointsLedger.filter(
@@ -1103,11 +1186,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
 
     if (pointsToAward.length > 0 || pointsToRemoveIds.length > 0) {
+      const removeSet = new Set(pointsToRemoveIds);
       setPointsLedger(prev => {
-        const filtered =
-          pointsToRemoveIds.length > 0
-            ? prev.filter(p => !pointsToRemoveIds.includes(p.id))
-            : prev;
+        const filtered = removeSet.size > 0 ? prev.filter(p => !removeSet.has(p.id)) : prev;
         return [...filtered, ...pointsToAward];
       });
 
@@ -1234,9 +1315,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
 
     addAuditLog('تسجيل حضور الطلاب', `تسجيل حضور ${records.length} طالب بحلقة ${records[0]?.groupId}`);
-  };
+  }, [students, selectedBranchId, currentUser, pointsLedger, studentAttendance, settings, disciplineCases, addAuditLog]);
 
-  const saveTeacherAttendance = (record: Omit<TeacherAttendance, 'id' | 'createdAt' | 'lateMinutes' | 'earlyLeaveMinutes' | 'workedMinutes'>) => {
+  const saveTeacherAttendance = useCallback((record: Omit<TeacherAttendance, 'id' | 'createdAt' | 'lateMinutes' | 'earlyLeaveMinutes' | 'workedMinutes'>) => {
     let lateMinutes = 0;
     let workedMinutes = 0;
     
@@ -1265,9 +1346,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     upsertRecord('teacher_attendance', mappers.teacherAttendance.toDb(newRec));
     addAuditLog('حضور المعلمين', `تسجيل حضور المعلم ${record.teacherId} ليوم ${record.date}`);
-  };
+  }, [addAuditLog]);
 
-  const recordPayment = (paymentData: Omit<Payment, 'id' | 'receiptNo' | 'userId' | 'userName'>): Payment => {
+  const recordPayment = useCallback((paymentData: Omit<Payment, 'id' | 'receiptNo' | 'userId' | 'userName'>): Payment => {
     const branchCode = paymentData.branchId.toUpperCase();
     const count = payments.length + 101;
     const receiptNo = `REC-${branchCode}-${count}`;
@@ -1300,22 +1381,30 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     upsertRecord('payments', mappers.payment.toDb(newPayment));
     addAuditLog('تسجيل دفعة وسداد', `تحصيل ${paymentData.amount} ج إيصال رقم ${receiptNo}`);
     return newPayment;
-  };
+  }, [payments.length, currentUser, addAuditLog]);
 
-  const generateMonthlyDues = (month: string) => {
+  const generateMonthlyDues = useCallback((month: string) => {
     const now = new Date().toISOString();
     const createdDues: Due[] = [];
 
+    const existingMonthStudentIds = new Set<string>();
+    for (let i = 0; i < dues.length; i++) {
+      const d = dues[i];
+      if (d.month === month && d.kind === 'subscription') {
+        existingMonthStudentIds.add(d.studentId);
+      }
+    }
+
     const familyCounts: Record<string, number> = {};
-    students.filter(s => s.status === 'active').forEach(s => {
+    const activeStudents = students.filter(s => s.status === 'active');
+    activeStudents.forEach(s => {
       if (s.familyId) {
         familyCounts[s.familyId] = (familyCounts[s.familyId] || 0) + 1;
       }
     });
 
-    students.filter(s => s.status === 'active').forEach(s => {
-      const exists = dues.some(d => d.studentId === s.id && d.month === month && d.kind === 'subscription');
-      if (exists) return;
+    activeStudents.forEach(s => {
+      if (existingMonthStudentIds.has(s.id)) return;
 
       const stagePlan = settings.feePlans.find(p => p.stage === s.stage) || settings.feePlans[0];
       const grossAmount = stagePlan.monthlyAmount;
@@ -1358,14 +1447,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     if (createdDues.length > 0) {
       setDues(prev => [...prev, ...createdDues]);
-      createdDues.forEach(d => {
-        upsertRecord('dues', mappers.due.toDb(d));
-      });
+      insertBatch('dues', createdDues.map(mappers.due.toDb));
       addAuditLog('توليد استحقاقات شهرية', `توليد استحقاقات شهر ${month} لعدد ${createdDues.length} طالب`);
     }
-  };
+  }, [dues, students, settings, addAuditLog]);
 
-  const recordSale = (saleData: Omit<Sale, 'id' | 'receiptNo' | 'userId'>): Sale => {
+  const recordSale = useCallback((saleData: Omit<Sale, 'id' | 'receiptNo' | 'userId'>): Sale => {
     const branchCode = saleData.branchId.toUpperCase();
     const count = sales.length + 101;
     const receiptNo = `SL-${branchCode}-${count}`;
@@ -1391,9 +1478,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     upsertRecord('sales', mappers.sale.toDb(newSale));
     addAuditLog('بيع أدوات ومطبوعات', `بيع ${saleData.quantity} من ${saleData.itemName} بمبلغ ${saleData.total} ج إيصال ${receiptNo}`);
     return newSale;
-  };
+  }, [sales.length, currentUser, addAuditLog]);
 
-  const addStoreItem = (itemData: Omit<StoreItem, 'id'>) => {
+  const addStoreItem = useCallback((itemData: Omit<StoreItem, 'id'>) => {
     const newItem: StoreItem = {
       ...itemData,
       id: 'item_' + Date.now()
@@ -1401,9 +1488,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setStoreItems(prev => [newItem, ...prev]);
     upsertRecord('store_items', mappers.storeItem.toDb(newItem));
     addAuditLog('إضافة صنف مبيعات', `إضافة ${itemData.name} بسعر ${itemData.unitPrice} ج`);
-  };
+  }, [addAuditLog]);
 
-  const updateStoreItem = (id: string, updates: Partial<StoreItem>) => {
+  const updateStoreItem = useCallback((id: string, updates: Partial<StoreItem>) => {
     setStoreItems(prev => {
       const updatedList = prev.map(item => item.id === id ? { ...item, ...updates } : item);
       const target = updatedList.find(item => item.id === id);
@@ -1412,9 +1499,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
       return updatedList;
     });
-  };
+  }, []);
 
-  const recordGuardianAttendance = (caseId: string, guardianName: string, note?: string) => {
+  const recordGuardianAttendance = useCallback((caseId: string, guardianName: string, note?: string) => {
     const now = new Date().toISOString();
     setDisciplineCases(prev => {
       const updatedList = prev.map(c => {
@@ -1435,9 +1522,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return updatedList;
     });
     addAuditLog('تسجيل حضور ولي أمر', `تم توثيق حضور ولي الأمر للحالة رقم ${caseId} ورفع المنع`);
-  };
+  }, [addAuditLog]);
 
-  const adminExceptionalUnban = (caseId: string, reason: string) => {
+  const adminExceptionalUnban = useCallback((caseId: string, reason: string) => {
     if (currentUser?.role !== 'admin') return;
     const now = new Date().toISOString();
     setDisciplineCases(prev => {
@@ -1459,9 +1546,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return updatedList;
     });
     addAuditLog('رفع منع استثنائي', `رفع المنع استثنائياً عن الحالة ${caseId} بالسبب: ${reason}`);
-  };
+  }, [currentUser, addAuditLog]);
 
-  const deliverReward = (studentId: string, rewardId: string) => {
+  const deliverReward = useCallback((studentId: string, rewardId: string) => {
     const reward = rewards.find(r => r.id === rewardId);
     if (!reward) return;
 
@@ -1496,9 +1583,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     upsertRecord('points_ledger', mappers.pointsLedger.toDb(resetEntry));
 
     addAuditLog('تسليم جائزة تحفيزية', `تسليم ${reward.title} للطالب ${studentId} وتصفير النقاط`);
-  };
+  }, [rewards, getStudentPoints, currentUser, addAuditLog]);
 
-  const addManualPoints = (studentId: string, points: number, reason: string) => {
+  const addManualPoints = useCallback((studentId: string, points: number, reason: string) => {
     if (currentUser?.role !== 'admin') return;
     const entry: PointsEntry = {
       id: 'pt_' + Date.now(),
@@ -1511,9 +1598,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setPointsLedger(prev => [...prev, entry]);
     upsertRecord('points_ledger', mappers.pointsLedger.toDb(entry));
     addAuditLog('إضافة نقاط يدوية', `منح الطالب ${studentId} ${points} نقاط: ${reason}`);
-  };
+  }, [currentUser, addAuditLog]);
 
-  const addStudentNote = (studentId: string, type: 'appearance' | 'behavior' | 'guardian_contact', text: string) => {
+  const addStudentNote = useCallback((studentId: string, type: 'appearance' | 'behavior' | 'guardian_contact', text: string) => {
     const entry: StudentNote = {
       id: 'sn_' + Date.now(),
       studentId,
@@ -1526,18 +1613,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setStudentNotes(prev => [entry, ...prev]);
     upsertRecord('student_notes', mappers.studentNote.toDb(entry));
     addAuditLog('إضافة ملاحظة سلوكية للطالب', `ملاحظة (${type}) للطالب ${studentId}`);
-  };
+  }, [currentUser, addAuditLog]);
 
-  const updateSettings = (newSettings: Partial<SchoolSettings>) => {
+  const updateSettings = useCallback((newSettings: Partial<SchoolSettings>) => {
     setSettings(prev => {
       const merged = { ...prev, ...newSettings };
       upsertRecord('settings', mappers.settings.toDb(merged));
       return merged;
     });
     addAuditLog('تحديث إعدادات المدرسة', 'تعديل الإعدادات العامة للمنصة');
-  };
+  }, [addAuditLog]);
 
-  const updateMessageTemplate = (id: string, template: string) => {
+  const updateMessageTemplate = useCallback((id: string, template: string) => {
     setMessageTemplates(prev => {
       const updated = prev.map(t => t.id === id ? { ...t, template } : t);
       const target = updated.find(t => t.id === id);
@@ -1547,9 +1634,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return updated;
     });
     addAuditLog('تعديل قالب رسالة', `تعديل قالب الرسالة ${id}`);
-  };
+  }, [addAuditLog]);
 
-  const logMessageSent = (log: Omit<MessageLog, 'id' | 'sentAt'>) => {
+  const logMessageSent = useCallback((log: Omit<MessageLog, 'id' | 'sentAt'>) => {
     const entry: MessageLog = {
       ...log,
       id: 'ml_' + Date.now(),
@@ -1557,16 +1644,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
     setMessageLogs(prev => [entry, ...prev]);
     upsertRecord('message_logs', mappers.messageLog.toDb(entry));
-  };
+  }, []);
 
-  const addTeacher = (t: Omit<Teacher, 'id'>) => {
+  const addTeacher = useCallback((t: Omit<Teacher, 'id'>) => {
     const newT: Teacher = { ...t, id: 't_' + Date.now() };
     setTeachers(prev => [...prev, newT]);
     upsertRecord('teachers', mappers.teacher.toDb(newT));
     addAuditLog('إضافة معلم', `إضافة المعلم ${t.fullName}`);
-  };
+  }, [addAuditLog]);
 
-  const updateTeacher = (id: string, t: Partial<Teacher>) => {
+  const updateTeacher = useCallback((id: string, t: Partial<Teacher>) => {
     setTeachers(prev => {
       const updated = prev.map(item => item.id === id ? { ...item, ...t } : item);
       const target = updated.find(item => item.id === id);
@@ -1575,25 +1662,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
       return updated;
     });
-  };
+  }, []);
 
-  const deleteTeacher = (id: string) => {
+  const deleteTeacher = useCallback((id: string) => {
     const teacher = teachers.find(t => t.id === id);
     setTeachers(prev => prev.filter(t => t.id !== id));
     deleteRecord('teachers', id);
     if (teacher) {
       addAuditLog('حذف معلم', `حذف المعلم ${teacher.fullName}`);
     }
-  };
+  }, [teachers, addAuditLog]);
 
-  const addGroup = (g: Omit<Group, 'id'>) => {
+  const addGroup = useCallback((g: Omit<Group, 'id'>) => {
     const newG: Group = { ...g, id: 'g_' + Date.now() };
     setGroups(prev => [...prev, newG]);
     upsertRecord('groups', mappers.group.toDb(newG));
     addAuditLog('إضافة حلقة/مجموعة', `إضافة مجموعة ${g.name}`);
-  };
+  }, [addAuditLog]);
 
-  const updateGroup = (id: string, g: Partial<Group>) => {
+  const updateGroup = useCallback((id: string, g: Partial<Group>) => {
     setGroups(prev => {
       const updated = prev.map(item => item.id === id ? { ...item, ...g } : item);
       const target = updated.find(item => item.id === id);
@@ -1602,25 +1689,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
       return updated;
     });
-  };
+  }, []);
 
-  const deleteGroup = (id: string) => {
+  const deleteGroup = useCallback((id: string) => {
     const group = groups.find(g => g.id === id);
     setGroups(prev => prev.filter(g => g.id !== id));
     deleteRecord('groups', id);
     if (group) {
       addAuditLog('حذف حلقة', `حذف الحلقة ${group.name}`);
     }
-  };
+  }, [groups, addAuditLog]);
 
-  const addBranch = (b: Omit<Branch, 'id'>) => {
+  const addBranch = useCallback((b: Omit<Branch, 'id'>) => {
     const newB: Branch = { ...b, id: 'b_' + Date.now() };
     setBranches(prev => [...prev, newB]);
     upsertRecord('branches', mappers.branch.toDb(newB));
     addAuditLog('إضافة فرع جديد', `إضافة الفرع ${b.name}`);
-  };
+  }, [addAuditLog]);
 
-  const updateBranch = (id: string, updates: Partial<Branch>) => {
+  const updateBranch = useCallback((id: string, updates: Partial<Branch>) => {
     setBranches(prev => {
       const updated = prev.map(b => b.id === id ? { ...b, ...updates } : b);
       const target = updated.find(b => b.id === id);
@@ -1630,9 +1717,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return updated;
     });
     addAuditLog('تعديل فرع', `تحديث بيانات الفرع ${id}`);
-  };
+  }, [addAuditLog]);
 
-  const toggleBranchStatus = (id: string) => {
+  const toggleBranchStatus = useCallback((id: string) => {
     setBranches(prev => {
       const updated = prev.map(b => b.id === id ? { ...b, active: !b.active } : b);
       const target = updated.find(b => b.id === id);
@@ -1643,9 +1730,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
     const target = branches.find(b => b.id === id);
     addAuditLog('تغيير حالة فرع', `تغيير حالة الفرع ${target?.name} إلى ${target?.active ? 'معطل' : 'نشط'}`);
-  };
+  }, [branches, addAuditLog]);
 
-  const deleteBranch = (id: string) => {
+  const deleteBranch = useCallback((id: string) => {
     setBranches(prev => {
       const updated = prev.map(b => b.id === id ? { ...b, active: false } : b);
       const target = updated.find(b => b.id === id);
@@ -1655,15 +1742,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return updated;
     });
     addAuditLog('تعطيل فرع', `إيقاف العمل بالفرع ${id}`);
-  };
+  }, [addAuditLog]);
 
-  const deleteStoreItem = (id: string) => {
+  const deleteStoreItem = useCallback((id: string) => {
     setStoreItems(prev => prev.filter(item => item.id !== id));
     deleteRecord('store_items', id);
     addAuditLog('حذف صنف من المكتبة', `حذف الصنف رقم ${id}`);
-  };
+  }, [addAuditLog]);
 
-  const addReward = (rewardData: Omit<Reward, 'id'>) => {
+  const addReward = useCallback((rewardData: Omit<Reward, 'id'>) => {
     const newReward: Reward = {
       ...rewardData,
       id: 'rew_' + Date.now()
@@ -1671,9 +1758,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setRewards(prev => [...prev, newReward]);
     upsertRecord('rewards', mappers.reward.toDb(newReward));
     addAuditLog('إضافة جائزة جديدة', `إضافة الجائزة ${rewardData.title} بحد ${rewardData.threshold} نقطة`);
-  };
+  }, [addAuditLog]);
 
-  const updateReward = (id: string, updates: Partial<Reward>) => {
+  const updateReward = useCallback((id: string, updates: Partial<Reward>) => {
     setRewards(prev => {
       const updated = prev.map(r => r.id === id ? { ...r, ...updates } : r);
       const target = updated.find(r => r.id === id);
@@ -1683,15 +1770,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return updated;
     });
     addAuditLog('تعديل جائزة', `تحديث بيانات الجائزة ${id}`);
-  };
+  }, [addAuditLog]);
 
-  const deleteReward = (id: string) => {
+  const deleteReward = useCallback((id: string) => {
     setRewards(prev => prev.filter(r => r.id !== id));
     deleteRecord('rewards', id);
     addAuditLog('حذف جائزة', `حذف الجائزة رقم ${id}`);
-  };
+  }, [addAuditLog]);
 
-  const addUser = (userData: Omit<User, 'id'>) => {
+  const addUser = useCallback((userData: Omit<User, 'id'>) => {
     const newUser: User = {
       ...userData,
       id: 'u_' + Date.now()
@@ -1699,9 +1786,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setUsers(prev => [...prev, newUser]);
     upsertRecord('users', mappers.user.toDb(newUser));
     addAuditLog('إضافة مستخدم جديد', `إنشاء حساب ${newUser.fullName} (${newUser.role})`);
-  };
+  }, [addAuditLog]);
 
-  const updateUser = (id: string, updates: Partial<User>) => {
+  const updateUser = useCallback((id: string, updates: Partial<User>) => {
     setUsers(prev => {
       const updated = prev.map(u => u.id === id ? { ...u, ...updates } : u);
       const target = updated.find(u => u.id === id);
@@ -1714,15 +1801,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setCurrentUser(prev => ({ ...prev, ...updates }));
     }
     addAuditLog('تعديل مستخدم', `تحديث بيانات أو صلاحيات المستخدم ${id}`);
-  };
+  }, [currentUser?.id, addAuditLog]);
 
-  const deleteUser = (id: string) => {
+  const deleteUser = useCallback((id: string) => {
     setUsers(prev => prev.filter(u => u.id !== id));
     deleteRecord('users', id);
     addAuditLog('حذف مستخدم', `حذف حساب المستخدم ${id}`);
-  };
+  }, [addAuditLog]);
 
-  const canUserAccessModule = (moduleName: string): boolean => {
+  const canUserAccessModule = useCallback((moduleName: string): boolean => {
     if (!currentUser) return false;
     if (currentUser.role === 'admin') return true;
 
@@ -1742,7 +1829,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       default:
         return true;
     }
-  };
+  }, [currentUser]);
 
   useEffect(() => {
     if (currentUser?.branchIds && !currentUser.branchIds.includes('all')) {
@@ -1752,7 +1839,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   }, [currentUser, selectedBranchId]);
 
-  const exportBackupJson = () => {
+  const exportBackupJson = useCallback(() => {
     const backup = {
       version: '2.0',
       exportedAt: new Date().toISOString(),
@@ -1779,9 +1866,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       settings
     };
     return JSON.stringify(backup, null, 2);
-  };
+  }, [
+    branches, users, departments, teachers, groups, students, families,
+    studentAttendance, teacherAttendance, disciplineCases, studentNotes,
+    dues, payments, storeItems, sales, pointsLedger, rewards, rewardGrants,
+    messageTemplates, messageLogs, settings
+  ]);
 
-  const importBackupJson = (jsonString: string): boolean => {
+  const importBackupJson = useCallback((jsonString: string): boolean => {
     try {
       const data = JSON.parse(jsonString);
       if (data.branches) setBranches(data.branches);
@@ -1801,9 +1893,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       console.error('Invalid backup format', e);
       return false;
     }
-  };
+  }, [addAuditLog]);
 
-  const resetToDemoData = () => {
+  const resetToDemoData = useCallback(() => {
     setBranches(initialBranches);
     setUsers(initialUsers);
     setDepartments(initialDepartments);
@@ -1827,93 +1919,111 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setAuditLogs(initialAuditLogs);
     setSettings(initialSettings);
     addAuditLog('إعادة ضبط المصنع', 'تم استرجاع البيانات النموذجية الأولية');
-  };
+  }, [addAuditLog]);
+
+  const contextValue = useMemo<AppContextType>(() => ({
+    currentUser,
+    setCurrentUser,
+    selectedBranchId,
+    setSelectedBranchId,
+    branches,
+    users,
+    departments,
+    teachers,
+    groups,
+    students,
+    families,
+    studentAttendance,
+    teacherAttendance,
+    disciplineCases,
+    studentNotes,
+    dues,
+    payments,
+    storeItems,
+    sales,
+    pointsLedger,
+    rewards,
+    rewardGrants,
+    messageTemplates,
+    messageLogs,
+    auditLogs,
+    settings,
+    checkStudentBan,
+    getStudentAbsenceCountThisMonth,
+    getStudentPoints,
+    addStudent,
+    updateStudent,
+    deleteStudent,
+    promoteStudentsToNextGrade,
+    saveStudentAttendanceBatch,
+    saveTeacherAttendance,
+    recordPayment,
+    generateMonthlyDues,
+    recordSale,
+    addStoreItem,
+    updateStoreItem,
+    recordGuardianAttendance,
+    adminExceptionalUnban,
+    deliverReward,
+    addManualPoints,
+    addStudentNote,
+    updateSettings,
+    updateMessageTemplate,
+    logMessageSent,
+    addTeacher,
+    updateTeacher,
+    deleteTeacher,
+    addGroup,
+    updateGroup,
+    deleteGroup,
+    addBranch,
+    updateBranch,
+    toggleBranchStatus,
+    deleteBranch,
+    setStudentDropped,
+    reactivateStudent,
+    deleteStoreItem,
+    addReward,
+    updateReward,
+    deleteReward,
+    addUser,
+    updateUser,
+    deleteUser,
+    canUserAccessModule,
+    isAuthenticated,
+    login,
+    logout,
+    clearMockData,
+    exportBackupJson,
+    importBackupJson,
+    resetToDemoData,
+    isSupabaseConnected,
+    isSyncing,
+    syncStatusMessage,
+    seedInitialDataToSupabase,
+    fetchFromSupabase
+  }), [
+    currentUser, selectedBranchId, branches, users, departments, teachers, groups,
+    students, families, studentAttendance, teacherAttendance, disciplineCases,
+    studentNotes, dues, payments, storeItems, sales, pointsLedger, rewards,
+    rewardGrants, messageTemplates, messageLogs, auditLogs, settings,
+    checkStudentBan, getStudentAbsenceCountThisMonth, getStudentPoints,
+    addStudent, updateStudent, deleteStudent, promoteStudentsToNextGrade,
+    saveStudentAttendanceBatch, saveTeacherAttendance, recordPayment,
+    generateMonthlyDues, recordSale, addStoreItem, updateStoreItem,
+    recordGuardianAttendance, adminExceptionalUnban, deliverReward,
+    addManualPoints, addStudentNote, updateSettings, updateMessageTemplate,
+    logMessageSent, addTeacher, updateTeacher, deleteTeacher, addGroup,
+    updateGroup, deleteGroup, addBranch, updateBranch, toggleBranchStatus,
+    deleteBranch, setStudentDropped, reactivateStudent, deleteStoreItem,
+    addReward, updateReward, deleteReward, addUser, updateUser, deleteUser,
+    canUserAccessModule, isAuthenticated, login, logout, clearMockData,
+    exportBackupJson, importBackupJson, resetToDemoData, isSupabaseConnected,
+    isSyncing, syncStatusMessage, seedInitialDataToSupabase, fetchFromSupabase
+  ]);
 
   return (
-    <AppContext.Provider
-      value={{
-        currentUser,
-        setCurrentUser,
-        selectedBranchId,
-        setSelectedBranchId,
-        branches,
-        users,
-        departments,
-        teachers,
-        groups,
-        students,
-        families,
-        studentAttendance,
-        teacherAttendance,
-        disciplineCases,
-        studentNotes,
-        dues,
-        payments,
-        storeItems,
-        sales,
-        pointsLedger,
-        rewards,
-        rewardGrants,
-        messageTemplates,
-        messageLogs,
-        auditLogs,
-        settings,
-        checkStudentBan,
-        getStudentAbsenceCountThisMonth,
-        getStudentPoints,
-        addStudent,
-        updateStudent,
-        deleteStudent,
-        promoteStudentsToNextGrade,
-        saveStudentAttendanceBatch,
-        saveTeacherAttendance,
-        recordPayment,
-        generateMonthlyDues,
-        recordSale,
-        addStoreItem,
-        updateStoreItem,
-        recordGuardianAttendance,
-        adminExceptionalUnban,
-        deliverReward,
-        addManualPoints,
-        addStudentNote,
-        updateSettings,
-        updateMessageTemplate,
-        logMessageSent,
-        addTeacher,
-        updateTeacher,
-        deleteTeacher,
-        addGroup,
-        updateGroup,
-        deleteGroup,
-        addBranch,
-        updateBranch,
-        toggleBranchStatus,
-        deleteBranch,
-        setStudentDropped,
-        reactivateStudent,
-        deleteStoreItem,
-        addReward,
-        updateReward,
-        deleteReward,
-        addUser,
-        updateUser,
-        deleteUser,
-        canUserAccessModule,
-        isAuthenticated,
-        login,
-        logout,
-        clearMockData,
-        exportBackupJson,
-        importBackupJson,
-        resetToDemoData,
-        isSupabaseConnected,
-        isSyncing,
-        syncStatusMessage,
-        seedInitialDataToSupabase,
-        fetchFromSupabase
-      }}
-    >
+    <AppContext.Provider value={contextValue}>
       {children}
     </AppContext.Provider>
   );
