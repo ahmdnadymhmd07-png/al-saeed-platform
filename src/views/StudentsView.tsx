@@ -24,6 +24,16 @@ interface StudentsViewProps {
   onPrintAdmissionSlip: (student: Student) => void;
 }
 
+const normalizeArabicText = (text: string): string =>
+  String(text || '')
+    .toLowerCase()
+    .replace(/[\u064B-\u0652]/g, '')
+    .replace(/[أإآ]/g, 'ا')
+    .replace(/ة/g, 'ه')
+    .replace(/ى/g, 'ي')
+    .replace(/\s+/g, ' ')
+    .trim();
+
 // مكون قائمة منسدلة تدعم البحث الفوري (مناسب جداً للموبايل والكمبيوتر)
 export interface SearchableSelectOption {
   value: string;
@@ -63,21 +73,13 @@ export const SearchableSelect: React.FC<SearchableSelectProps> = ({
     [options, value]
   );
 
-  const normalizeArabic = (text: string) =>
-    text
-      .toLowerCase()
-      .replace(/[أإآ]/g, 'ا')
-      .replace(/ة/g, 'ه')
-      .replace(/ى/g, 'ي')
-      .trim();
-
   const filteredOptions = useMemo(() => {
-    const q = normalizeArabic(query);
+    const q = normalizeArabicText(query);
     if (!q) return options;
     return options.filter((opt) => {
-      const labelMatch = normalizeArabic(opt.label).includes(q);
-      const subMatch = opt.subLabel ? normalizeArabic(opt.subLabel).includes(q) : false;
-      const groupMatch = opt.group ? normalizeArabic(opt.group).includes(q) : false;
+      const labelMatch = normalizeArabicText(opt.label).includes(q);
+      const subMatch = opt.subLabel ? normalizeArabicText(opt.subLabel).includes(q) : false;
+      const groupMatch = opt.group ? normalizeArabicText(opt.group).includes(q) : false;
       return labelMatch || subMatch || groupMatch;
     });
   }, [options, query]);
@@ -385,6 +387,11 @@ export const StudentsView: React.FC<StudentsViewProps> = ({ onSelectStudent, onP
   const [agreementAccepted, setAgreementAccepted] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
+  // إعادة ضبط فلتر الحلقة تلقائياً عند تغيير الفرع من القائمة العلوية
+  useEffect(() => {
+    setGroupFilter('all');
+  }, [selectedBranchId]);
+
   const gradeOptions: SearchableSelectOption[] = useMemo(() => {
     const list: SearchableSelectOption[] = [];
     if (grade && !ALL_STANDARD_GRADES.includes(grade)) {
@@ -404,7 +411,12 @@ export const StudentsView: React.FC<StudentsViewProps> = ({ onSelectStudent, onP
 
   const tahfeezGroupOptions: SearchableSelectOption[] = useMemo(() => {
     return groups
-      .filter((g) => g.departmentId === 'tahfeez' && (g.branchId === studentBranchId || !g.branchId))
+      .filter(
+        (g) =>
+          g.departmentId === 'tahfeez' &&
+          (g.active !== false || g.id === tahfeezGroupId) &&
+          (g.branchId === studentBranchId || !g.branchId)
+      )
       .map((g) => {
         const teacherName = teachers.find((t) => t.id === g.teacherId)?.fullName;
         return {
@@ -413,11 +425,16 @@ export const StudentsView: React.FC<StudentsViewProps> = ({ onSelectStudent, onP
           subLabel: teacherName ? `المعلم: ${teacherName} • ${g.days.join('، ')}` : g.days.join('، ')
         };
       });
-  }, [groups, teachers, studentBranchId]);
+  }, [groups, teachers, studentBranchId, tahfeezGroupId]);
 
   const tarbawiGroupOptions: SearchableSelectOption[] = useMemo(() => {
     return groups
-      .filter((g) => g.departmentId === 'tarbawi' && (g.branchId === studentBranchId || !g.branchId))
+      .filter(
+        (g) =>
+          g.departmentId === 'tarbawi' &&
+          (g.active !== false || g.id === tarbawiGroupId) &&
+          (g.branchId === studentBranchId || !g.branchId)
+      )
       .map((g) => {
         const teacherName = teachers.find((t) => t.id === g.teacherId)?.fullName;
         return {
@@ -426,21 +443,51 @@ export const StudentsView: React.FC<StudentsViewProps> = ({ onSelectStudent, onP
           subLabel: teacherName ? `المعلم: ${teacherName} • ${g.days.join('، ')}` : g.days.join('، ')
         };
       });
-  }, [groups, teachers, studentBranchId]);
+  }, [groups, teachers, studentBranchId, tarbawiGroupId]);
 
+  // قائمة الحلقات في شريط الفلترة: تعرض حلقات الفرع المختار فقط (أو كل الفروع مع اسم الفرع عند اختيار "كل الفروع")
   const filterGroupOptions: SearchableSelectOption[] = useMemo(() => {
     const list: SearchableSelectOption[] = [{ value: 'all', label: 'جميع الحلقات' }];
-    groups.forEach((g) => {
-      const teacherName = teachers.find((t) => t.id === g.teacherId)?.fullName;
-      list.push({
-        value: g.id,
-        label: g.name,
-        subLabel: teacherName ? `المعلم: ${teacherName}` : undefined,
-        group: g.departmentId === 'tahfeez' ? 'حلقات التحفيظ' : 'لقاء الجمعة التربوي'
+    groups
+      .filter((g) => {
+        if (g.active === false) return false;
+        if (selectedBranchId !== 'all' && g.branchId && g.branchId !== selectedBranchId) return false;
+        return true;
+      })
+      .forEach((g) => {
+        const teacherName = teachers.find((t) => t.id === g.teacherId)?.fullName;
+        const branchName = selectedBranchId === 'all' ? branches.find((b) => b.id === g.branchId)?.name : undefined;
+        const subParts = [
+          teacherName ? `المعلم: ${teacherName}` : '',
+          branchName || ''
+        ].filter(Boolean);
+
+        list.push({
+          value: g.id,
+          label: g.name,
+          subLabel: subParts.length > 0 ? subParts.join(' • ') : undefined,
+          group: g.departmentId === 'tahfeez' ? 'حلقات التحفيظ' : 'لقاء الجمعة التربوي'
+        });
       });
-    });
     return list;
-  }, [groups, teachers]);
+  }, [groups, teachers, branches, selectedBranchId]);
+
+  const handleStudentBranchChange = (newBranchId: string) => {
+    setStudentBranchId(newBranchId);
+    const branchTahfeez = groups.filter(
+      (g) => g.departmentId === 'tahfeez' && g.active !== false && (g.branchId === newBranchId || !g.branchId)
+    );
+    if (!branchTahfeez.some((g) => g.id === tahfeezGroupId)) {
+      setTahfeezGroupId(branchTahfeez[0]?.id || '');
+    }
+
+    const branchTarbawi = groups.filter(
+      (g) => g.departmentId === 'tarbawi' && g.active !== false && (g.branchId === newBranchId || !g.branchId)
+    );
+    if (!branchTarbawi.some((g) => g.id === tarbawiGroupId)) {
+      setTarbawiGroupId(branchTarbawi[0]?.id || '');
+    }
+  };
 
   const handleNationalIdChange = (val: string) => {
     const cleaned = val.replace(/\D/g, '').slice(0, 14);
@@ -549,6 +596,9 @@ export const StudentsView: React.FC<StudentsViewProps> = ({ onSelectStudent, onP
   }, [detectedSiblings, families, students, studentBranchId, editingStudentId]);
 
   const filteredStudents = useMemo(() => {
+    const queryNorm = normalizeArabicText(searchQuery);
+    const rawQuery = searchQuery.trim();
+
     return students.filter(s => {
       const isFemale = checkIsFemale(s.gender);
       const actualGender = isFemale ? 'female' : 'male';
@@ -561,11 +611,10 @@ export const StudentsView: React.FC<StudentsViewProps> = ({ onSelectStudent, onP
       if (bannedFilter === 'banned') {
         if (!checkStudentBan(s.id).isBanned) return false;
       }
-      if (searchQuery.trim()) {
-        const query = searchQuery.toLowerCase();
-        const matchesName = s.fullName.toLowerCase().includes(query);
-        const matchesPhone = s.guardianPhone.includes(query);
-        const matchesNatId = s.nationalId?.includes(query);
+      if (rawQuery) {
+        const matchesName = normalizeArabicText(s.fullName).includes(queryNorm);
+        const matchesPhone = (s.guardianPhone || '').includes(rawQuery);
+        const matchesNatId = (s.nationalId || '').includes(rawQuery);
         if (!matchesName && !matchesPhone && !matchesNatId) return false;
       }
       return true;
@@ -644,7 +693,8 @@ export const StudentsView: React.FC<StudentsViewProps> = ({ onSelectStudent, onP
     }
   };
 
-  const resetFormFields = () => {
+  const resetFormFields = (targetBranchId?: string) => {
+    const activeBranch = targetBranchId || (selectedBranchId !== 'all' ? selectedBranchId : branches[0]?.id || 'b1');
     setEditingStudentId(null);
     setFullName('');
     setNationalId('');
@@ -653,6 +703,12 @@ export const StudentsView: React.FC<StudentsViewProps> = ({ onSelectStudent, onP
     setGender('male');
     setStage('primary');
     setGrade('الصف الرابع الابتدائي');
+    setTahfeezGroupId(
+      groups.find(g => g.departmentId === 'tahfeez' && g.active !== false && (g.branchId === activeBranch || !g.branchId))?.id || ''
+    );
+    setTarbawiGroupId(
+      groups.find(g => g.departmentId === 'tarbawi' && g.active !== false && (g.branchId === activeBranch || !g.branchId))?.id || ''
+    );
     setGuardianPhone('');
     setIsOrphan(false);
     setHasSpecialFeeException(false);
@@ -666,8 +722,9 @@ export const StudentsView: React.FC<StudentsViewProps> = ({ onSelectStudent, onP
   };
 
   const handleOpenAddNew = () => {
-    resetFormFields();
-    setStudentBranchId(selectedBranchId !== 'all' ? selectedBranchId : branches[0]?.id || 'b1');
+    const defaultBranch = selectedBranchId !== 'all' ? selectedBranchId : branches[0]?.id || 'b1';
+    setStudentBranchId(defaultBranch);
+    resetFormFields(defaultBranch);
     setIsFormOpen(true);
   };
 
@@ -1018,7 +1075,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({ onSelectStudent, onP
                 </label>
                 <select
                   value={studentBranchId}
-                  onChange={(e) => setStudentBranchId(e.target.value)}
+                  onChange={(e) => handleStudentBranchChange(e.target.value)}
                   className="w-full px-3 py-2 text-xs rounded-lg border border-[#E8DCCF] bg-[#FBF8F5] font-bold text-[#4A2F18]"
                 >
                   {branches.map(b => (
