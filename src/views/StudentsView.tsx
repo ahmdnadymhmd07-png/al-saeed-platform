@@ -11,6 +11,7 @@ import {
   Printer, 
   CheckCircle2, 
   AlertCircle,
+  AlertTriangle,
   UserMinus,
   RefreshCw,
   X,
@@ -325,6 +326,11 @@ const parseNationalId = (nationalId: string) => {
   };
 };
 
+interface DuplicateMatch {
+  student: Student;
+  matchType: 'national_id' | 'exact_name' | 'similar_name';
+}
+
 export const StudentsView: React.FC<StudentsViewProps> = ({ onSelectStudent, onPrintAdmissionSlip }) => {
   const { 
     students, 
@@ -385,6 +391,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({ onSelectStudent, onP
   const [joinDate, setJoinDate] = useState(new Date().toISOString().slice(0, 10));
   const [notes, setNotes] = useState('');
   const [agreementAccepted, setAgreementAccepted] = useState(false);
+  const [confirmDuplicateName, setConfirmDuplicateName] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
   // إعادة ضبط فلتر الحلقة تلقائياً عند تغيير الفرع من القائمة العلوية
@@ -445,7 +452,6 @@ export const StudentsView: React.FC<StudentsViewProps> = ({ onSelectStudent, onP
       });
   }, [groups, teachers, studentBranchId, tarbawiGroupId]);
 
-  // قائمة الحلقات في شريط الفلترة: تعرض حلقات الفرع المختار فقط (أو كل الفروع مع اسم الفرع عند اختيار "كل الفروع")
   const filterGroupOptions: SearchableSelectOption[] = useMemo(() => {
     const list: SearchableSelectOption[] = [{ value: 'all', label: 'جميع الحلقات' }];
     groups
@@ -508,6 +514,55 @@ export const StudentsView: React.FC<StudentsViewProps> = ({ onSelectStudent, onP
     }
   };
 
+  // الكشف التلقائي عن تطابق أو تشابه الاسم أو الرقم القومي مع طالب مسجل مسبقاً
+  const duplicateStudentMatches = useMemo<DuplicateMatch[]>(() => {
+    const normInputName = normalizeArabicText(fullName);
+    const inputTokens = normInputName.split(' ').filter(Boolean);
+    const inputThreeTokens = inputTokens.length >= 3 ? inputTokens.slice(0, 3).join(' ') : '';
+    const cleanNatId = nationalId.trim();
+
+    if (inputTokens.length < 3 && cleanNatId.length !== 14) return [];
+
+    const matches: DuplicateMatch[] = [];
+
+    for (const s of students) {
+      if (editingStudentId && s.id === editingStudentId) continue;
+
+      // 1. تطابق الرقم القومي
+      if (cleanNatId.length === 14 && s.nationalId && s.nationalId.trim() === cleanNatId) {
+        matches.push({ student: s, matchType: 'national_id' });
+        continue;
+      }
+
+      // 2. تطابق الاسم الكامل بعد تطبيع الحروف العربية
+      const normExisting = normalizeArabicText(s.fullName);
+      if (normInputName && normExisting === normInputName) {
+        matches.push({ student: s, matchType: 'exact_name' });
+        continue;
+      }
+
+      // 3. تطابق الاسم الثلاثي الأول (في حال اختلاف الاسم الرابع أو وجود اسم خامس)
+      if (inputThreeTokens) {
+        const existingTokens = normExisting.split(' ').filter(Boolean);
+        if (existingTokens.length >= 3 && existingTokens.slice(0, 3).join(' ') === inputThreeTokens) {
+          matches.push({ student: s, matchType: 'similar_name' });
+        }
+      }
+    }
+
+    return matches;
+  }, [fullName, nationalId, students, editingStudentId]);
+
+  const hasNationalIdDuplicate = useMemo(
+    () => duplicateStudentMatches.some((m) => m.matchType === 'national_id'),
+    [duplicateStudentMatches]
+  );
+
+  const hasNameDuplicate = useMemo(
+    () => duplicateStudentMatches.some((m) => m.matchType === 'exact_name' || m.matchType === 'similar_name'),
+    [duplicateStudentMatches]
+  );
+
   const detectedSiblings = useMemo(() => {
     const cleanPhone = guardianPhone.replace(/\D/g, '').slice(-9);
     const nameParts = fullName.trim().split(/\s+/).filter(Boolean);
@@ -517,6 +572,8 @@ export const StudentsView: React.FC<StudentsViewProps> = ({ onSelectStudent, onP
 
     return students.filter(s => {
       if (editingStudentId && s.id === editingStudentId) return false;
+      // استبعاد الطالب نفسه إذا كان اسمه مطابقاً بالكامل
+      if (normalizeArabicText(s.fullName) === normalizeArabicText(fullName)) return false;
 
       const sPhone = s.guardianPhone ? s.guardianPhone.replace(/\D/g, '').slice(-9) : '';
       const isPhoneMatch = cleanPhone.length >= 9 && sPhone === cleanPhone;
@@ -529,7 +586,6 @@ export const StudentsView: React.FC<StudentsViewProps> = ({ onSelectStudent, onP
     });
   }, [guardianPhone, fullName, students, editingStudentId]);
 
-  // خيارات القائمة المنسدلة القابلة للبحث لربط الإخوة والأسر
   const familyAndSiblingsOptions: SearchableSelectOption[] = useMemo(() => {
     const list: SearchableSelectOption[] = [
       {
@@ -541,7 +597,6 @@ export const StudentsView: React.FC<StudentsViewProps> = ({ onSelectStudent, onP
 
     const addedValues = new Set<string>(['']);
 
-    // 1. الأشقاء المكتشفون تلقائياً برقم الهاتف أو اسم الأب
     detectedSiblings.forEach((s) => {
       const val = s.familyId || s.id;
       if (!addedValues.has(val)) {
@@ -555,7 +610,6 @@ export const StudentsView: React.FC<StudentsViewProps> = ({ onSelectStudent, onP
       }
     });
 
-    // 2. الأسر المسجلة في النظام
     families.forEach((f) => {
       if (!addedValues.has(f.id)) {
         addedValues.add(f.id);
@@ -572,7 +626,6 @@ export const StudentsView: React.FC<StudentsViewProps> = ({ onSelectStudent, onP
       }
     });
 
-    // 3. الطلاب النشطون بالفرع (للبحث السريع وربط أي شقيق غير مدرج في جدول الأسر)
     students
       .filter((s) => {
         if (editingStudentId && s.id === editingStudentId) return false;
@@ -643,7 +696,6 @@ export const StudentsView: React.FC<StudentsViewProps> = ({ onSelectStudent, onP
     setStage(getStageForGrade(newGrade));
   };
 
-  // التبديل المتبادل: اختيار يتيم يُخفي خيار الإعفاء العام، ويتيح 3 خيارات (معفى / خصم / يدفع كاملاً)
   const handleToggleOrphan = (checked: boolean) => {
     setIsOrphan(checked);
     if (checked) {
@@ -718,6 +770,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({ onSelectStudent, onP
     setFamilyId('');
     setNotes('');
     setAgreementAccepted(false);
+    setConfirmDuplicateName(false);
     setFormError(null);
   };
 
@@ -771,6 +824,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({ onSelectStudent, onP
     setJoinDate(student.joinDate || new Date().toISOString().slice(0, 10));
     setNotes(student.notes || '');
     setAgreementAccepted(true);
+    setConfirmDuplicateName(false);
     setFormError(null);
     setIsFormOpen(true);
   };
@@ -787,6 +841,19 @@ export const StudentsView: React.FC<StudentsViewProps> = ({ onSelectStudent, onP
 
     if (nationalId && nationalId.length !== 14) {
       setFormError('الرقم القومي يجب أن يكون 14 رقماً بالضبط');
+      return;
+    }
+
+    // منع تكرار الرقم القومي نهائياً
+    if (hasNationalIdDuplicate) {
+      const dup = duplicateStudentMatches.find(m => m.matchType === 'national_id')?.student;
+      setFormError(`لا يمكن الحفظ: الرقم القومي مسجل مسبقاً للطالب (${dup?.fullName})!`);
+      return;
+    }
+
+    // تنبيه وإلزام بتأكيد تشابه الاسم قبل التسجيل
+    if (hasNameDuplicate && !confirmDuplicateName) {
+      setFormError('تنبيه: يوجد طالب مسجل مسبقاً بنفس الاسم! يرجى مراجعة التنبيه أسفل حقل الاسم وتأكيد أنه طالب مختلف إذا رغبت في المتابعة.');
       return;
     }
 
@@ -946,7 +1013,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({ onSelectStudent, onP
             <span>تصدير CSV</span>
           </button>
            
-          {(currentUser.role === 'admin' || currentUser.role === 'data_entry') && (
+          {(currentUser?.role === 'admin' || currentUser?.role === 'data_entry') && (
             <button
               onClick={handleOpenAddNew}
               className="flex items-center gap-1.5 px-3.5 py-2 bg-[#4A2F18] hover:bg-[#382312] text-white rounded-lg text-xs font-bold transition shadow-xs cursor-pointer"
@@ -1093,9 +1160,117 @@ export const StudentsView: React.FC<StudentsViewProps> = ({ onSelectStudent, onP
                   required
                   placeholder="مثال: عمر أحمد محمد الشافعي"
                   value={fullName}
-                  onChange={(e) => setFullName(e.target.value)}
-                  className="w-full px-3 py-2 text-xs rounded-lg border border-[#E8DCCF] focus:border-[#4A2F18] focus:outline-hidden bg-[#FBF8F5]"
+                  onChange={(e) => {
+                    setFullName(e.target.value);
+                    setConfirmDuplicateName(false);
+                  }}
+                  className={`w-full px-3 py-2 text-xs rounded-lg border focus:outline-hidden bg-[#FBF8F5] ${
+                    duplicateStudentMatches.length > 0
+                      ? 'border-amber-500 ring-2 ring-amber-500/20'
+                      : 'border-[#E8DCCF] focus:border-[#4A2F18]'
+                  }`}
                 />
+
+                {/* تنبيه ذكي فوري عند تطابق أو تشابه الاسم أو الرقم القومي */}
+                {duplicateStudentMatches.length > 0 && (
+                  <div className={`mt-2.5 p-3.5 rounded-xl border space-y-2.5 no-print ${
+                    hasNationalIdDuplicate
+                      ? 'bg-red-50 border-red-300 text-red-950'
+                      : 'bg-amber-50 border-amber-300 text-amber-950'
+                  }`}>
+                    <div className="flex items-start gap-2">
+                      <AlertTriangle className={`w-4 h-4 shrink-0 mt-0.5 ${
+                        hasNationalIdDuplicate ? 'text-red-600' : 'text-amber-600'
+                      }`} />
+                      <div className="text-xs space-y-0.5">
+                        <span className="font-extrabold block">
+                          {hasNationalIdDuplicate
+                            ? 'تنبيه هام: الرقم القومي مسجل لطالب آخر بالفعل!'
+                            : 'تنبيه: يوجد طالب مسجل مسبقاً بنفس الاسم أو باسم مطابق!'}
+                        </span>
+                        <span className="text-[11px] opacity-90 block">
+                          يرجى التحقق من السجلات التالية قبل الإضافة لتجنب تكرار قيد الطالب:
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="space-y-2">
+                      {duplicateStudentMatches.map(({ student: dup, matchType }) => {
+                        const dupBranch = branches.find(b => b.id === dup.branchId)?.name || 'فرع غير محدد';
+                        const dupGroup = groups.find(g => g.id === dup.tahfeezGroupId)?.name || 'بدون حلقة';
+                        return (
+                          <div
+                            key={dup.id}
+                            className="p-2.5 bg-white rounded-lg border border-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-[11px]"
+                          >
+                            <div className="space-y-0.5">
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <span className="font-extrabold text-[#4A2F18]">{dup.fullName}</span>
+                                <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                                  dup.status === 'active'
+                                    ? 'bg-emerald-100 text-emerald-800'
+                                    : dup.status === 'dropped'
+                                    ? 'bg-amber-100 text-amber-800'
+                                    : 'bg-purple-100 text-purple-800'
+                                }`}>
+                                  {dup.status === 'active' ? 'منتظم' : dup.status === 'dropped' ? 'منقطع' : 'مفصول مؤقتاً'}
+                                </span>
+                                <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-gray-100 text-gray-700">
+                                  {matchType === 'national_id'
+                                    ? 'تطابق الرقم القومي'
+                                    : matchType === 'exact_name'
+                                    ? 'تطابق الاسم الرباعي'
+                                    : 'تشابه الاسم الثلاثي'}
+                                </span>
+                              </div>
+                              <div className="text-[#8C6D53]">
+                                {dupBranch} • {dup.grade} • {dupGroup} • هاتف: <span className="font-mono">{dup.guardianPhone}</span>
+                              </div>
+                            </div>
+
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              {dup.status === 'dropped' && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    reactivateStudent(dup.id);
+                                    setIsFormOpen(false);
+                                    resetFormFields();
+                                    setActionSuccessNotice(`تمت إعادة قيد وتفعيل الطالب (${dup.fullName}) بنجاح بدلاً من تكرار ملفه!`);
+                                    setTimeout(() => setActionSuccessNotice(null), 5000);
+                                  }}
+                                  className="px-2.5 py-1 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px] flex items-center gap-1 cursor-pointer"
+                                >
+                                  <RefreshCw className="w-3 h-3" />
+                                  <span>إعادة قيد وتفعيل</span>
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => handleOpenEdit(dup)}
+                                className="px-2.5 py-1 rounded-md bg-[#F6EEE4] hover:bg-[#EADDCF] text-[#4A2F18] font-bold text-[11px] cursor-pointer"
+                              >
+                                تعديل ملفه
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    {!hasNationalIdDuplicate && (
+                      <label className="flex items-center gap-2 pt-1 text-xs font-bold text-amber-950 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={confirmDuplicateName}
+                          onChange={(e) => setConfirmDuplicateName(e.target.checked)}
+                          className="w-4 h-4 rounded text-[#4A2F18] cursor-pointer"
+                        />
+                        <span>أؤكد أن هذا طالب جديد مختلف (تشابه أسماء فقط) وأرغب في متابعة التسجيل</span>
+                      </label>
+                    )}
+                  </div>
+                )}
               </div>
 
               <div className="p-3.5 bg-[#F6EEE4] rounded-xl border border-[#E8DCCF] space-y-3">
@@ -1273,10 +1448,9 @@ export const StudentsView: React.FC<StudentsViewProps> = ({ onSelectStudent, onP
                 </div>
               </div>
 
-              {/* صندوق نظام السداد والإعفاءات (خياران متبادلان: يتيم أو معفى/خصم لغير مقتدر) */}
+              {/* صندوق نظام السداد والإعفاءات */}
               <div className="p-3.5 bg-amber-50/70 border border-amber-200 rounded-xl space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-3">
-                  {/* الخيار الأول: الطالب يتيم (يختفي لو تم اختيار معفى/خصم عام) */}
                   {!hasSpecialFeeException && (
                     <label htmlFor="isOrphanCheckbox" className="flex items-center gap-2 text-xs font-bold text-[#4A2F18] cursor-pointer">
                       <input
@@ -1290,7 +1464,6 @@ export const StudentsView: React.FC<StudentsViewProps> = ({ onSelectStudent, onP
                     </label>
                   )}
 
-                  {/* الخيار الثاني: معفى أو خصم مالي (يختفي لو تم اختيار الطالب يتيم) */}
                   {!isOrphan && (
                     <label htmlFor="isExemptCheckbox" className="flex items-center gap-2 text-xs font-bold text-[#4A2F18] cursor-pointer">
                       <input
@@ -1412,7 +1585,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({ onSelectStudent, onP
                 </button>
                 <button
                   type="submit"
-                  disabled={isSubmitting}
+                  disabled={isSubmitting || hasNationalIdDuplicate}
                   className="px-5 py-2 text-xs font-bold text-white bg-[#4A2F18] hover:bg-[#382312] rounded-lg transition shadow-xs cursor-pointer flex items-center gap-2 disabled:opacity-50"
                 >
                   {isSubmitting ? (
@@ -1420,7 +1593,15 @@ export const StudentsView: React.FC<StudentsViewProps> = ({ onSelectStudent, onP
                   ) : (
                     <CheckCircle2 className="w-4 h-4" />
                   )}
-                  <span>{isSubmitting ? 'جارٍ الحفظ في Supabase...' : editingStudentId ? 'تحديث البيانات' : 'حفظ الطالب وطباعة الاستمارة'}</span>
+                  <span>
+                    {isSubmitting
+                      ? 'جارٍ الحفظ في Supabase...'
+                      : editingStudentId
+                      ? 'تحديث البيانات'
+                      : hasNameDuplicate && confirmDuplicateName
+                      ? 'متابعة التسجيل رغم تشابه الاسم'
+                      : 'حفظ الطالب وطباعة الاستمارة'}
+                  </span>
                 </button>
               </div>
 
@@ -1600,7 +1781,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({ onSelectStudent, onP
 
                       <td className="py-3 px-4 text-center">
                         <div className="flex items-center justify-center gap-1.5">
-                          {(currentUser.role === 'admin' || currentUser.role === 'data_entry') && (
+                          {(currentUser?.role === 'admin' || currentUser?.role === 'data_entry') && (
                             <button
                               onClick={() => handleOpenEdit(student)}
                               title="تعديل بيانات الطالب"
@@ -1639,7 +1820,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({ onSelectStudent, onP
                               <span>إعادة قيد</span>
                             </button>
                           ) : (
-                            (currentUser.role === 'admin' || currentUser.role === 'data_entry') && (
+                            (currentUser?.role === 'admin' || currentUser?.role === 'data_entry') && (
                               <button
                                 onClick={() => {
                                   setStudentToDrop(student);
@@ -1653,7 +1834,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({ onSelectStudent, onP
                             )
                           )}
 
-                          {currentUser.role === 'admin' && (
+                          {currentUser?.role === 'admin' && (
                             <button
                               onClick={() => setStudentToDeletePermanent(student)}
                               title="حذف نهائي من النظام (للمدير)"
