@@ -1,6 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { useApp } from '../context/AppContext';
-import { DisciplineCase } from '../types';
+import { DisciplineCase, Student } from '../types';
 import { 
   UserCheck, 
   AlertTriangle, 
@@ -9,11 +9,16 @@ import {
   Search,
   MessageCircle,
   X,
-  RotateCcw
+  RotateCcw,
+  Printer,
+  Phone,
+  User as UserIcon
 } from 'lucide-react';
 
 interface DisciplineViewProps {
   onOpenWhatsApp?: (studentId: string, caseLevel: number) => void;
+  onSelectStudent?: (student: Student) => void;
+  onOpenSummons?: (studentId: string) => void;
 }
 
 const normalizeArabicText = (text: string): string =>
@@ -26,7 +31,11 @@ const normalizeArabicText = (text: string): string =>
     .replace(/\s+/g, ' ')
     .trim();
 
-export const DisciplineView: React.FC<DisciplineViewProps> = ({ onOpenWhatsApp }) => {
+export const DisciplineView: React.FC<DisciplineViewProps> = ({ 
+  onOpenWhatsApp, 
+  onSelectStudent,
+  onOpenSummons
+}) => {
   const { 
     disciplineCases = [], 
     students = [], 
@@ -46,7 +55,7 @@ export const DisciplineView: React.FC<DisciplineViewProps> = ({ onOpenWhatsApp }
   const [levelFilter, setLevelFilter] = useState<'all' | '1' | '2' | '3'>('all');
   const [monthFilter, setMonthFilter] = useState<string>('all');
 
-  // حالات النوافذ المنبثقة
+  // حالات النوافذ المنبثقة والحفظ
   const [activeCaseForGuardian, setActiveCaseForGuardian] = useState<DisciplineCase | null>(null);
   const [guardianName, setGuardianName] = useState('');
   const [guardianNotes, setGuardianNotes] = useState('');
@@ -54,14 +63,14 @@ export const DisciplineView: React.FC<DisciplineViewProps> = ({ onOpenWhatsApp }
   const [activeCaseForAdminUnban, setActiveCaseForAdminUnban] = useState<DisciplineCase | null>(null);
   const [adminUnbanReason, setAdminUnbanReason] = useState('');
 
-  const [feedbackNotice, setFeedbackNotice] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [feedbackNotice, setFeedbackNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
-  const showNotice = (msg: string) => {
-    setFeedbackNotice(msg);
+  const showNotice = (text: string, type: 'success' | 'error' = 'success') => {
+    setFeedbackNotice({ type, text });
     setTimeout(() => setFeedbackNotice(null), 4500);
   };
 
-  // الأشهر المتاحة في سجل الانضباط للفلترة
   const availableMonths = useMemo(() => {
     const set = new Set<string>();
     disciplineCases.forEach((c) => {
@@ -71,7 +80,6 @@ export const DisciplineView: React.FC<DisciplineViewProps> = ({ onOpenWhatsApp }
     return Array.from(set).sort((a, b) => b.localeCompare(a));
   }, [disciplineCases, selectedBranchId]);
 
-  // إحصائيات سريعة حسب الفرع المختار
   const branchStats = useMemo(() => {
     const branchCases = disciplineCases.filter(
       (c) => selectedBranchId === 'all' || c.branchId === selectedBranchId
@@ -84,7 +92,6 @@ export const DisciplineView: React.FC<DisciplineViewProps> = ({ onOpenWhatsApp }
     };
   }, [disciplineCases, selectedBranchId]);
 
-  // تصفية وترتيب الحالات (المفتوحة أولاً ثم الأحدث)
   const filteredCases = useMemo(() => {
     const qNorm = normalizeArabicText(searchQuery);
     const rawQ = searchQuery.trim();
@@ -111,7 +118,6 @@ export const DisciplineView: React.FC<DisciplineViewProps> = ({ onOpenWhatsApp }
         return true;
       })
       .sort((a, b) => {
-        // الحالات المفتوحة تظهر أولاً
         const aPriority = a.status === 'open' ? 0 : a.status === 'suspended' ? 1 : 2;
         const bPriority = b.status === 'open' ? 0 : b.status === 'suspended' ? 1 : 2;
         if (aPriority !== bPriority) return aPriority - bPriority;
@@ -129,30 +135,45 @@ export const DisciplineView: React.FC<DisciplineViewProps> = ({ onOpenWhatsApp }
     setMonthFilter('all');
   };
 
-  // توثيق حضور ولي الأمر
-  const handleRecordGuardian = (e: React.FormEvent) => {
+  const handleRecordGuardian = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!activeCaseForGuardian || !guardianName.trim()) return;
+    if (!activeCaseForGuardian || !guardianName.trim() || isSubmitting) return;
 
-    recordGuardianAttendance(activeCaseForGuardian.id, guardianName.trim(), guardianNotes.trim());
-    setActiveCaseForGuardian(null);
-    setGuardianName('');
-    setGuardianNotes('');
-    showNotice('تم توثيق حضور ولي الأمر بنجاح، ورفع المنع عن الطالب ومتابعة الالتزام.');
+    setIsSubmitting(true);
+    try {
+      await Promise.resolve(
+        recordGuardianAttendance(activeCaseForGuardian.id, guardianName.trim(), guardianNotes.trim())
+      );
+      setActiveCaseForGuardian(null);
+      setGuardianName('');
+      setGuardianNotes('');
+      showNotice('تم توثيق حضور ولي الأمر بنجاح، ورفع المنع عن الطالب ومتابعة الالتزام.');
+    } catch {
+      showNotice('حدث خطأ أثناء حفظ البيانات، يرجى المحاولة مرة أخرى.', 'error');
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
-  // الرفع الاستثنائي بقرار المدير
-  const handleAdminOverride = (e: React.FormEvent) => {
+  const handleAdminOverride = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!activeCaseForAdminUnban || !adminUnbanReason.trim()) return;
+    if (!activeCaseForAdminUnban || !adminUnbanReason.trim() || isSubmitting) return;
 
-    adminExceptionalUnban(activeCaseForAdminUnban.id, adminUnbanReason.trim());
-    setActiveCaseForAdminUnban(null);
-    setAdminUnbanReason('');
-    showNotice('تم رفع المنع استثنائياً بقرار من إدارة المدرسة وتوثيق ذلك في سجل العمليات الرقابي.');
+    setIsSubmitting(true);
+    try {
+      await Promise.resolve(
+        adminExceptionalUnban(activeCaseForAdminUnban.id, adminUnbanReason.trim())
+      );
+      setActiveCaseForAdminUnban(null);
+      setAdminUnbanReason('');
+      showNotice('تم رفع المنع استثنائياً بقرار من إدارة المدرسة وتوثيق ذلك في سجل العمليات الرقابي.');
+    } catch {
+      showNotice('حدث خطأ أثناء تنفيذ الرفع الاستثنائي، يرجى المحاولة مرة أخرى.', 'error');
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
-  // بيانات الطالب والغرامة للحالة المفتوحة في نافذة ولي الأمر
   const selectedGuardianStudent = activeCaseForGuardian
     ? students.find((s) => s.id === activeCaseForGuardian.studentId)
     : null;
@@ -163,74 +184,78 @@ export const DisciplineView: React.FC<DisciplineViewProps> = ({ onOpenWhatsApp }
     activeCaseForGuardian && activeCaseForGuardian.level >= 2 && selectedGuardianFineDue?.status !== 'paid';
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4 sm:space-y-6">
       
       {/* Top Banner */}
-      <div className="bg-[#FFFFFF] p-5 rounded-2xl border border-[#E8DCCF] shadow-2xs space-y-4">
+      <div className="bg-[#FFFFFF] p-4 sm:p-5 rounded-2xl border border-[#E8DCCF] shadow-2xs space-y-4">
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
           <div>
             <h2 className="text-base font-bold text-[#4A2F18]">شؤون الانضباط ومتابعة الغياب التراكمي</h2>
-            <p className="text-xs text-[#8C6D53]">
-              متابعة حدود الغياب المعتمدة ({settings?.absenceThresholds?.level1} حصص: استدعاء • {settings?.absenceThresholds?.level2} حصص: غرامة {settings?.absenceFineAmount} ج • {settings?.absenceThresholds?.level3} حصص: فصل مؤقت {settings?.suspensionMonths} شهر)
+            <p className="text-xs text-[#8C6D53] mt-0.5">
+              الحدود المعتمدة ({settings?.absenceThresholds?.level1} حصص: استدعاء • {settings?.absenceThresholds?.level2} حصص: غرامة {settings?.absenceFineAmount} ج • {settings?.absenceThresholds?.level3} حصص: فصل مؤقت {settings?.suspensionMonths} شهر)
             </p>
           </div>
 
-          <div className="flex items-center gap-2 text-[11px] font-bold">
-            <span className="px-2.5 py-1 rounded-lg bg-red-50 text-red-700 border border-red-200">
+          <div className="flex items-center gap-2 text-[11px] font-bold w-full sm:w-auto">
+            <span className="flex-1 sm:flex-none text-center px-2.5 py-1.5 rounded-lg bg-red-50 text-red-700 border border-red-200">
               ممنوعون حالياً: {branchStats.open}
             </span>
-            <span className="px-2.5 py-1 rounded-lg bg-purple-50 text-purple-700 border border-purple-200">
+            <span className="flex-1 sm:flex-none text-center px-2.5 py-1.5 rounded-lg bg-purple-50 text-purple-700 border border-purple-200">
               فصل مؤقت: {branchStats.suspended}
             </span>
           </div>
         </div>
 
-        {/* 3 Discipline Threshold Explanation Cards */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
-          
-          <div className="p-3 bg-orange-50/80 border border-orange-200 rounded-xl">
-            <div className="flex items-center justify-between">
-              <span className="font-extrabold text-orange-900">المستوى الأول ({settings?.absenceThresholds?.level1} حصص غياب)</span>
-              <span className="text-[10px] bg-orange-200 text-orange-900 px-1.5 py-0.5 rounded font-bold">إنذار أول</span>
+        {/* 3 Discipline Threshold Explanation Cards (Collapsible/Compact on Mobile) */}
+        <details className="group md:open" open>
+          <summary className="md:hidden text-xs font-bold text-[#4A2F18] bg-[#FBF8F5] px-3 py-2 rounded-xl border border-[#E8DCCF] cursor-pointer list-none flex items-center justify-between">
+            <span>عرض بنود لائحة الانضباط المعتمدة</span>
+            <span className="text-[11px] text-[#8C6D53]">▼</span>
+          </summary>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs mt-3 md:mt-0">
+            <div className="p-3 bg-orange-50/80 border border-orange-200 rounded-xl">
+              <div className="flex items-center justify-between">
+                <span className="font-extrabold text-orange-900">المستوى الأول ({settings?.absenceThresholds?.level1} حصص غياب)</span>
+                <span className="text-[10px] bg-orange-200 text-orange-900 px-1.5 py-0.5 rounded font-bold">إنذار أول</span>
+              </div>
+              <p className="text-[11px] text-orange-800 mt-1 leading-relaxed">
+                فتح استدعاء لولي الأمر، إرسال واتساب، وتعليق دخول الحلقات حتى تسجيل حضور ولي الأمر وتعهده.
+              </p>
             </div>
-            <p className="text-[11px] text-orange-800 mt-1 leading-relaxed">
-              فتح استدعاء لولي الأمر، إرسال واتساب، وتعليق دخول الحلقات حتى تسجيل حضور ولي الأمر وتعهده.
-            </p>
-          </div>
 
-          <div className="p-3 bg-red-50/80 border border-red-200 rounded-xl">
-            <div className="flex items-center justify-between">
-              <span className="font-extrabold text-red-900">المستوى الثاني ({settings?.absenceThresholds?.level2} حصص غياب)</span>
-              <span className="text-[10px] bg-red-200 text-red-900 px-1.5 py-0.5 rounded font-bold">غرامة + منع</span>
+            <div className="p-3 bg-red-50/80 border border-red-200 rounded-xl">
+              <div className="flex items-center justify-between">
+                <span className="font-extrabold text-red-900">المستوى الثاني ({settings?.absenceThresholds?.level2} حصص غياب)</span>
+                <span className="text-[10px] bg-red-200 text-red-900 px-1.5 py-0.5 rounded font-bold">غرامة + منع</span>
+              </div>
+              <p className="text-[11px] text-red-800 mt-1 leading-relaxed">
+                إضافة غرامة {settings?.absenceFineAmount} ج على الحساب المالي، ولا يرفع المنع إلا بحضور ولي الأمر وسداد الغرامة.
+              </p>
             </div>
-            <p className="text-[11px] text-red-800 mt-1 leading-relaxed">
-              إضافة غرامة {settings?.absenceFineAmount} ج على الحساب المالي، ولا يرفع المنع إلا بحضور ولي الأمر وسداد الغرامة.
-            </p>
-          </div>
 
-          <div className="p-3 bg-purple-50/80 border border-purple-200 rounded-xl">
-            <div className="flex items-center justify-between">
-              <span className="font-extrabold text-purple-900">المستوى الثالث ({settings?.absenceThresholds?.level3} حصص غياب)</span>
-              <span className="text-[10px] bg-purple-200 text-purple-900 px-1.5 py-0.5 rounded font-bold">فصل مؤقت</span>
+            <div className="p-3 bg-purple-50/80 border border-purple-200 rounded-xl">
+              <div className="flex items-center justify-between">
+                <span className="font-extrabold text-purple-900">المستوى الثالث ({settings?.absenceThresholds?.level3} حصص غياب)</span>
+                <span className="text-[10px] bg-purple-200 text-purple-900 px-1.5 py-0.5 rounded font-bold">فصل مؤقت</span>
+              </div>
+              <p className="text-[11px] text-purple-800 mt-1 leading-relaxed">
+                فصل مؤقت لمدة {settings?.suspensionMonths} شهر؛ يختفي من كشوف التحضير، وتتوقف الاستحقاقات، ويُحسب تاريخ العودة.
+              </p>
             </div>
-            <p className="text-[11px] text-purple-800 mt-1 leading-relaxed">
-              فصل مؤقت لمدة {settings?.suspensionMonths} شهر؛ يختفي من كشوف التحضير، وتتوقف الاستحقاقات، ويُحسب تاريخ العودة.
-            </p>
           </div>
-
-        </div>
+        </details>
       </div>
 
       {/* Filter & Search Bar */}
       <div className="bg-[#FFFFFF] p-3.5 rounded-2xl border border-[#E8DCCF] shadow-2xs grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5 text-xs">
         <div className="relative lg:col-span-2">
-          <Search className="w-4 h-4 absolute right-3 top-2 text-[#8C6D53]" />
+          <Search className="w-4 h-4 absolute right-3 top-3 text-[#8C6D53]" />
           <input
             type="text"
-            placeholder="بحث باسم الطالب، هاتف ولي الأمر، أو ملاحظات الحالة..."
+            placeholder="بحث باسم الطالب، هاتف ولي الأمر، أو ملاحظات..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full pl-3 pr-9 py-1.5 rounded-lg border border-[#E8DCCF] bg-[#FBF8F5] text-[#4A2F18] focus:outline-hidden focus:border-[#4A2F18]"
+            className="w-full pl-3 pr-9 py-2 rounded-xl border border-[#E8DCCF] bg-[#FBF8F5] text-[#4A2F18] focus:outline-hidden focus:border-[#4A2F18]"
           />
         </div>
 
@@ -238,7 +263,7 @@ export const DisciplineView: React.FC<DisciplineViewProps> = ({ onOpenWhatsApp }
           <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value as any)}
-            className="w-full py-1.5 px-2.5 rounded-lg border border-[#E8DCCF] bg-[#FBF8F5] text-[#4A2F18] font-bold"
+            className="w-full py-2 px-2.5 rounded-xl border border-[#E8DCCF] bg-[#FBF8F5] text-[#4A2F18] font-bold"
           >
             <option value="open">الحالات المفتوحة فقط ({branchStats.open})</option>
             <option value="suspended">المفصولون مؤقتاً ({branchStats.suspended})</option>
@@ -251,7 +276,7 @@ export const DisciplineView: React.FC<DisciplineViewProps> = ({ onOpenWhatsApp }
           <select
             value={levelFilter}
             onChange={(e) => setLevelFilter(e.target.value as any)}
-            className="w-full py-1.5 px-2.5 rounded-lg border border-[#E8DCCF] bg-[#FBF8F5] text-[#4A2F18] font-medium"
+            className="w-full py-2 px-2.5 rounded-xl border border-[#E8DCCF] bg-[#FBF8F5] text-[#4A2F18] font-medium"
           >
             <option value="all">كل مستويات الانضباط</option>
             <option value="1">المستوى 1 (إنذار واستدعاء)</option>
@@ -264,7 +289,7 @@ export const DisciplineView: React.FC<DisciplineViewProps> = ({ onOpenWhatsApp }
           <select
             value={monthFilter}
             onChange={(e) => setMonthFilter(e.target.value)}
-            className="w-full py-1.5 px-2.5 rounded-lg border border-[#E8DCCF] bg-[#FBF8F5] text-[#4A2F18] font-medium tabular-nums"
+            className="w-full py-2 px-2.5 rounded-xl border border-[#E8DCCF] bg-[#FBF8F5] text-[#4A2F18] font-medium tabular-nums"
           >
             <option value="all">كل الأشهر</option>
             {availableMonths.map((m) => (
@@ -277,42 +302,227 @@ export const DisciplineView: React.FC<DisciplineViewProps> = ({ onOpenWhatsApp }
               type="button"
               onClick={resetFilters}
               title="إعادة ضبط الفلاتر"
-              className="p-2 rounded-lg bg-[#F6EEE4] hover:bg-[#EADDCF] text-[#4A2F18] shrink-0 cursor-pointer"
+              className="p-2.5 rounded-xl bg-[#F6EEE4] hover:bg-[#EADDCF] text-[#4A2F18] shrink-0 cursor-pointer"
             >
-              <RotateCcw className="w-3.5 h-3.5" />
+              <RotateCcw className="w-4 h-4" />
             </button>
           )}
         </div>
       </div>
 
       {feedbackNotice && (
-        <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-xl text-xs font-bold text-emerald-800 flex items-center gap-2">
-          <Sparkles className="w-4 h-4 text-emerald-600" />
-          <span>{feedbackNotice}</span>
+        <div
+          className={`p-3.5 rounded-xl text-xs font-bold flex items-center gap-2 border ${
+            feedbackNotice.type === 'error'
+              ? 'bg-red-50 border-red-200 text-red-800'
+              : 'bg-emerald-50 border-emerald-200 text-emerald-800'
+          }`}
+        >
+          <Sparkles className={`w-4 h-4 shrink-0 ${feedbackNotice.type === 'error' ? 'text-red-600' : 'text-emerald-600'}`} />
+          <span>{feedbackNotice.text}</span>
         </div>
       )}
 
-      {/* Discipline Cases Table */}
-      <div className="bg-[#FFFFFF] rounded-2xl border border-[#E8DCCF] overflow-hidden shadow-2xs">
-        <div className="p-4 bg-[#F6EEE4] border-b border-[#E8DCCF] flex items-center justify-between">
-          <h3 className="text-xs font-bold text-[#4A2F18]">
-            {statusFilter === 'open'
-              ? 'سجل حالات الانضباط والمنع المفتوحة'
-              : statusFilter === 'suspended'
-              ? 'سجل حالات الفصل المؤقت'
-              : statusFilter === 'resolved'
-              ? 'سجل حالات الانضباط المغلقة والمسوّاة'
-              : 'السجل الكامل لحالات الانضباط'}
-          </h3>
-          <span className="text-[11px] font-bold text-[#8C6D53]">
-            عدد النتائج المعروضة: {filteredCases.length}
-          </span>
-        </div>
+      {/* Header Bar for Records */}
+      <div className="bg-[#F6EEE4] px-4 py-3 rounded-2xl border border-[#E8DCCF] flex items-center justify-between">
+        <h3 className="text-xs font-bold text-[#4A2F18]">
+          {statusFilter === 'open'
+            ? 'سجل حالات الانضباط والمنع المفتوحة'
+            : statusFilter === 'suspended'
+            ? 'سجل حالات الفصل المؤقت'
+            : statusFilter === 'resolved'
+            ? 'سجل حالات الانضباط المغلقة والمسوّاة'
+            : 'السجل الكامل لحالات الانضباط'}
+        </h3>
+        <span className="text-[11px] font-bold text-[#8C6D53] tabular-nums">
+          {filteredCases.length} حالة
+        </span>
+      </div>
 
+      {/* ===================================================================== */}
+      {/* MOBILE CARDS VIEW (md:hidden)                                         */}
+      {/* ===================================================================== */}
+      <div className="md:hidden space-y-3">
+        {filteredCases.length === 0 ? (
+          <div className="bg-white p-8 rounded-2xl border border-[#E8DCCF] text-center text-xs text-[#8C6D53]">
+            {hasActiveFilters
+              ? 'لا توجد حالات انضباط مطابقة لخيارات البحث أو الفلترة الحالية.'
+              : 'سجل الانضباط نظيف، لا توجد حالات استدعاء أو منع مفتوحة حالياً.'}
+          </div>
+        ) : (
+          filteredCases.map((c) => {
+            const student = students.find((s) => s.id === c.studentId);
+            const group = groups.find((g) => g.id === student?.tahfeezGroupId);
+            const fineDue = dues.find((d) => d.id === c.fineDueId);
+            const isFinePaid = fineDue?.status === 'paid';
+
+            const borderAccent =
+              c.level === 3 ? 'border-r-purple-600' : c.level === 2 ? 'border-r-red-600' : 'border-r-orange-500';
+
+            return (
+              <div
+                key={c.id}
+                className={`bg-white p-4 rounded-2xl border border-[#E8DCCF] border-r-4 ${borderAccent} shadow-2xs space-y-3`}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0 flex-1">
+                    {student && onSelectStudent ? (
+                      <button
+                        type="button"
+                        onClick={() => onSelectStudent(student)}
+                        className="font-extrabold text-sm text-[#4A2F18] hover:underline text-right flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <UserIcon className="w-3.5 h-3.5 text-[#B9895B] shrink-0" />
+                        <span className="truncate">{student.fullName}</span>
+                      </button>
+                    ) : (
+                      <span className="font-extrabold text-sm text-[#4A2F18] block truncate">
+                        {student?.fullName || 'طالب غير معروف'}
+                      </span>
+                    )}
+                    <div className="text-[11px] text-[#8C6D53] mt-0.5 flex flex-wrap items-center gap-2">
+                      <span>{group?.name || 'بدون حلقة'}</span>
+                      <span>•</span>
+                      <span className="tabular-nums">{c.month}</span>
+                    </div>
+                  </div>
+
+                  <span
+                    className={`px-2 py-1 rounded-lg text-[10px] font-extrabold shrink-0 ${
+                      c.level === 3
+                        ? 'bg-purple-100 text-purple-900'
+                        : c.level === 2
+                        ? 'bg-red-100 text-red-900'
+                        : 'bg-orange-100 text-orange-900'
+                    }`}
+                  >
+                    مستوى {c.level} ({c.absenceCount} غياب)
+                  </span>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#F6EEE4] text-xs">
+                  <span
+                    className={`px-2.5 py-1 rounded-md text-[11px] font-bold ${
+                      c.status === 'open'
+                        ? 'bg-red-50 text-red-700 border border-red-200'
+                        : c.status === 'suspended'
+                        ? 'bg-purple-50 text-purple-700 border border-purple-200'
+                        : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                    }`}
+                  >
+                    {c.status === 'open'
+                      ? 'ممنوع من الدخول'
+                      : c.status === 'suspended'
+                      ? `فصل حتى ${c.suspendedTo || 'نهاية المدة'}`
+                      : c.status === 'guardian_attended'
+                      ? 'حضر ولي الأمر'
+                      : 'مغلقة'}
+                  </span>
+
+                  {c.level >= 2 ? (
+                    <div className="flex items-center gap-1.5 font-bold">
+                      <span className="tabular-nums text-[#4A2F18]">
+                        غرامة: {fineDue?.amount ?? settings?.absenceFineAmount ?? 50} ج
+                      </span>
+                      <span
+                        className={`text-[10px] px-1.5 py-0.5 rounded font-semibold ${
+                          isFinePaid ? 'bg-emerald-100 text-emerald-800' : 'bg-red-100 text-red-800'
+                        }`}
+                      >
+                        {isFinePaid ? 'مسددة' : 'مستحقة'}
+                      </span>
+                    </div>
+                  ) : (
+                    <span className="text-[11px] text-[#8C6D53]">بدون غرامة</span>
+                  )}
+                </div>
+
+                {c.note && (
+                  <p className="text-[11px] text-[#6D4C3D] bg-[#FBF8F5] p-2.5 rounded-xl leading-relaxed">
+                    {c.note}
+                  </p>
+                )}
+
+                {student?.guardianPhone && (
+                  <div className="flex items-center justify-between text-[11px] text-[#8C6D53]">
+                    <span>هاتف ولي الأمر:</span>
+                    <a
+                      href={`tel:${student.guardianPhone}`}
+                      className="font-bold text-[#4A2F18] tabular-nums dir-ltr flex items-center gap-1"
+                    >
+                      <Phone className="w-3 h-3 text-emerald-700" />
+                      <span>{student.guardianPhone}</span>
+                    </a>
+                  </div>
+                )}
+
+                {c.status === 'open' && (
+                  <div className="pt-2 border-t border-[#E8DCCF] flex flex-col gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveCaseForGuardian(c);
+                        setGuardianName('');
+                        setGuardianNotes('');
+                      }}
+                      className="w-full py-2.5 px-3 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl text-xs font-bold transition shadow-2xs cursor-pointer flex items-center justify-center gap-1.5"
+                    >
+                      <UserCheck className="w-4 h-4" />
+                      <span>توثيق حضور ولي الأمر ورفع المنع</span>
+                    </button>
+
+                    <div className="grid grid-cols-2 gap-2">
+                      {onOpenWhatsApp && (
+                        <button
+                          type="button"
+                          onClick={() => onOpenWhatsApp(c.studentId, c.level)}
+                          className="py-2 px-2.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 rounded-xl text-[11px] font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                        >
+                          <MessageCircle className="w-3.5 h-3.5" />
+                          <span>إشعار واتساب</span>
+                        </button>
+                      )}
+
+                      {onOpenSummons && (
+                        <button
+                          type="button"
+                          onClick={() => onOpenSummons(c.studentId)}
+                          className="py-2 px-2.5 bg-[#FBF8F5] hover:bg-[#F6EEE4] text-[#4A2F18] border border-[#E8DCCF] rounded-xl text-[11px] font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                        >
+                          <Printer className="w-3.5 h-3.5 text-[#8C6D53]" />
+                          <span>خطاب استدعاء</span>
+                        </button>
+                      )}
+
+                      {currentUser?.role === 'admin' && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setActiveCaseForAdminUnban(c);
+                            setAdminUnbanReason('');
+                          }}
+                          className="col-span-2 py-2 px-2.5 bg-[#F6EEE4] hover:bg-[#EADDCF] text-[#4A2F18] rounded-xl text-[11px] font-bold cursor-pointer"
+                        >
+                          رفع استثنائي بقرار المدير
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })
+        )}
+      </div>
+
+      {/* ===================================================================== */}
+      {/* DESKTOP TABLE VIEW (hidden md:block)                                  */}
+      {/* ===================================================================== */}
+      <div className="hidden md:block bg-[#FFFFFF] rounded-2xl border border-[#E8DCCF] overflow-hidden shadow-2xs">
         <div className="overflow-x-auto">
           <table className="w-full text-right border-collapse text-xs">
             <thead>
-              <tr className="border-b border-[#E8DCCF] text-[#8C6D53] font-bold">
+              <tr className="border-b border-[#E8DCCF] bg-[#FBF8F5] text-[#8C6D53] font-bold">
                 <th className="py-3 px-4">الطالب والحلقة</th>
                 <th className="py-3 px-3">الشهر</th>
                 <th className="py-3 px-3">المستوى والغياب</th>
@@ -343,7 +553,18 @@ export const DisciplineView: React.FC<DisciplineViewProps> = ({ onOpenWhatsApp }
                     <tr key={c.id} className="hover:bg-[#FDFBF9] transition">
                       
                       <td className="py-3 px-4">
-                        <span className="font-bold text-[#4A2F18] block">{student?.fullName || 'طالب غير معروف'}</span>
+                        {student && onSelectStudent ? (
+                          <button
+                            type="button"
+                            onClick={() => onSelectStudent(student)}
+                            className="font-bold text-[#4A2F18] hover:text-[#B9895B] hover:underline text-right block cursor-pointer"
+                            title="عرض ملف الطالب الشامل"
+                          >
+                            {student.fullName}
+                          </button>
+                        ) : (
+                          <span className="font-bold text-[#4A2F18] block">{student?.fullName || 'طالب غير معروف'}</span>
+                        )}
                         <span className="text-[10px] text-[#8C6D53] block mt-0.5">
                           {group?.name || 'بدون حلقة'} {selectedBranchId === 'all' && branch ? `• ${branch.name}` : ''}
                         </span>
@@ -402,7 +623,6 @@ export const DisciplineView: React.FC<DisciplineViewProps> = ({ onOpenWhatsApp }
                       <td className="py-3 px-4 text-center">
                         <div className="flex items-center justify-center gap-1.5 flex-wrap">
                           
-                          {/* WhatsApp Notification Button */}
                           {onOpenWhatsApp && c.status === 'open' && (
                             <button
                               type="button"
@@ -414,7 +634,17 @@ export const DisciplineView: React.FC<DisciplineViewProps> = ({ onOpenWhatsApp }
                             </button>
                           )}
 
-                          {/* Record Guardian Attendance Button */}
+                          {onOpenSummons && c.status === 'open' && (
+                            <button
+                              type="button"
+                              onClick={() => onOpenSummons(c.studentId)}
+                              title="طباعة خطاب استدعاء ولي أمر رسمي"
+                              className="p-1.5 bg-[#FBF8F5] hover:bg-[#F6EEE4] text-[#4A2F18] border border-[#E8DCCF] rounded-lg transition cursor-pointer"
+                            >
+                              <Printer className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+
                           {c.status === 'open' && (
                             <button
                               type="button"
@@ -423,14 +653,13 @@ export const DisciplineView: React.FC<DisciplineViewProps> = ({ onOpenWhatsApp }
                                 setGuardianName('');
                                 setGuardianNotes('');
                               }}
-                              className="px-2.5 py-1 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg text-[11px] font-bold transition shadow-xs cursor-pointer flex items-center gap-1"
+                              className="px-2.5 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg text-[11px] font-bold transition shadow-xs cursor-pointer flex items-center gap-1"
                             >
                               <UserCheck className="w-3.5 h-3.5" />
                               <span>توثيق حضور ولي الأمر</span>
                             </button>
                           )}
 
-                          {/* Admin Exceptional Override Button */}
                           {currentUser?.role === 'admin' && c.status === 'open' && (
                             <button
                               type="button"
@@ -438,7 +667,7 @@ export const DisciplineView: React.FC<DisciplineViewProps> = ({ onOpenWhatsApp }
                                 setActiveCaseForAdminUnban(c);
                                 setAdminUnbanReason('');
                               }}
-                              className="px-2 py-1 bg-[#F6EEE4] hover:bg-[#EADDCF] text-[#4A2F18] rounded-lg text-[11px] font-bold transition cursor-pointer"
+                              className="px-2 py-1.5 bg-[#F6EEE4] hover:bg-[#EADDCF] text-[#4A2F18] rounded-lg text-[11px] font-bold transition cursor-pointer"
                               title="رفع المنع استثنائياً بقرار المدير"
                             >
                               رفع استثنائي
@@ -463,8 +692,8 @@ export const DisciplineView: React.FC<DisciplineViewProps> = ({ onOpenWhatsApp }
 
       {/* Record Guardian Modal */}
       {activeCaseForGuardian && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-start sm:items-center justify-center p-4 overflow-y-auto pt-10 sm:pt-4">
-          <div className="bg-[#FFFFFF] w-full max-w-md rounded-2xl border border-[#E8DCCF] shadow-xl overflow-hidden my-auto">
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-y-auto">
+          <div className="bg-[#FFFFFF] w-full max-w-md rounded-t-3xl sm:rounded-2xl border border-[#E8DCCF] shadow-xl overflow-hidden">
             <div className="bg-[#4A2F18] p-4 text-white flex items-center justify-between">
               <div>
                 <h3 className="text-sm font-bold">تسجيل حضور ولي الأمر لرفع الاستدعاء</h3>
@@ -500,7 +729,7 @@ export const DisciplineView: React.FC<DisciplineViewProps> = ({ onOpenWhatsApp }
                   placeholder="مثال: أحمد محمد الشافعي (الوالد)"
                   value={guardianName}
                   onChange={(e) => setGuardianName(e.target.value)}
-                  className="w-full px-3 py-2 text-xs rounded-xl border border-[#E8DCCF] bg-[#FBF8F5]"
+                  className="w-full px-3 py-2.5 text-xs rounded-xl border border-[#E8DCCF] bg-[#FBF8F5]"
                 />
               </div>
 
@@ -520,17 +749,19 @@ export const DisciplineView: React.FC<DisciplineViewProps> = ({ onOpenWhatsApp }
               <div className="pt-3 flex items-center justify-end gap-2 border-t border-[#E8DCCF]">
                 <button
                   type="button"
+                  disabled={isSubmitting}
                   onClick={() => setActiveCaseForGuardian(null)}
-                  className="px-4 py-2 text-xs font-bold text-[#6D4C3D] hover:bg-[#F6EEE4] rounded-lg cursor-pointer"
+                  className="px-4 py-2.5 text-xs font-bold text-[#6D4C3D] hover:bg-[#F6EEE4] rounded-xl cursor-pointer"
                 >
                   إلغاء
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 text-xs font-bold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg cursor-pointer flex items-center gap-1.5"
+                  disabled={isSubmitting}
+                  className="px-5 py-2.5 text-xs font-bold text-white bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 rounded-xl cursor-pointer flex items-center gap-1.5"
                 >
                   <CheckCircle2 className="w-4 h-4" />
-                  <span>اعتماد الحضور ورفع المنع</span>
+                  <span>{isSubmitting ? 'جارٍ الحفظ...' : 'اعتماد الحضور ورفع المنع'}</span>
                 </button>
               </div>
             </form>
@@ -540,8 +771,8 @@ export const DisciplineView: React.FC<DisciplineViewProps> = ({ onOpenWhatsApp }
 
       {/* Admin Override Modal */}
       {activeCaseForAdminUnban && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-start sm:items-center justify-center p-4 overflow-y-auto pt-10 sm:pt-4">
-          <div className="bg-[#FFFFFF] w-full max-w-md rounded-2xl border border-[#E8DCCF] shadow-xl overflow-hidden my-auto">
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-y-auto">
+          <div className="bg-[#FFFFFF] w-full max-w-md rounded-t-3xl sm:rounded-2xl border border-[#E8DCCF] shadow-xl overflow-hidden">
             <div className="bg-red-800 p-4 text-white flex items-center justify-between">
               <h3 className="text-sm font-bold">رفع المنع استثنائياً بقرار المدير (سجل رقابي)</h3>
               <button onClick={() => setActiveCaseForAdminUnban(null)} className="text-white hover:text-red-200 font-bold p-1 cursor-pointer">
@@ -571,16 +802,18 @@ export const DisciplineView: React.FC<DisciplineViewProps> = ({ onOpenWhatsApp }
               <div className="pt-3 flex items-center justify-end gap-2 border-t border-[#E8DCCF]">
                 <button
                   type="button"
+                  disabled={isSubmitting}
                   onClick={() => setActiveCaseForAdminUnban(null)}
-                  className="px-4 py-2 text-xs font-bold text-[#6D4C3D] hover:bg-[#F6EEE4] rounded-lg cursor-pointer"
+                  className="px-4 py-2.5 text-xs font-bold text-[#6D4C3D] hover:bg-[#F6EEE4] rounded-xl cursor-pointer"
                 >
                   إلغاء
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 text-xs font-bold text-white bg-red-700 hover:bg-red-800 rounded-lg cursor-pointer"
+                  disabled={isSubmitting}
+                  className="px-5 py-2.5 text-xs font-bold text-white bg-red-700 hover:bg-red-800 disabled:opacity-50 rounded-xl cursor-pointer"
                 >
-                  تأكيد الرفع وتوثيق القرار
+                  {isSubmitting ? 'جارٍ التنفيذ...' : 'تأكيد الرفع وتوثيق القرار'}
                 </button>
               </div>
             </form>
