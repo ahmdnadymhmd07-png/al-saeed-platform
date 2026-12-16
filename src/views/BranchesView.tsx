@@ -27,6 +27,15 @@ interface BranchesViewProps {
   onNavigateToStats: () => void;
 }
 
+const formatWhatsAppUrl = (phone: string): string => {
+  const digits = phone.replace(/\D/g, '');
+  if (!digits) return '#';
+  const normalized = digits.startsWith('20')
+    ? digits
+    : `20${digits.replace(/^0+/, '')}`;
+  return `https://wa.me/${normalized}`;
+};
+
 export const BranchesView: React.FC<BranchesViewProps> = ({ onNavigateToStats }) => {
   const { 
     branches, 
@@ -84,7 +93,7 @@ export const BranchesView: React.FC<BranchesViewProps> = ({ onNavigateToStats })
 
     addBranch({
       name: bName.trim(),
-      city: bCity.trim() || 'الشرقية',
+      city: bCity.trim() || 'المنيا',
       address: bAddress.trim(),
       phone: bPhone.trim(),
       managerName: bManagerName.trim() || 'إدارة الفرع',
@@ -221,6 +230,13 @@ export const BranchesView: React.FC<BranchesViewProps> = ({ onNavigateToStats })
 
   const allDaysOfWeek = ['السبت', 'الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة'];
 
+  // المعلمون المتاحون للفرع المحدد داخل نافذة إضافة/تعديل الحلقة
+  const modalAvailableTeachers = useMemo(() => {
+    return teachers.filter(
+      (t) => t.branchId === gBranchId && (t.active || (editingGroup && t.id === editingGroup.teacherId))
+    );
+  }, [teachers, gBranchId, editingGroup]);
+
   const handleOpenAddGroup = () => {
     const defaultBranch = selectedBranchId !== 'all' ? selectedBranchId : branches[0]?.id || 'b1';
     const branchAvailableTeachers = teachers.filter(t => t.branchId === defaultBranch && t.active);
@@ -228,7 +244,7 @@ export const BranchesView: React.FC<BranchesViewProps> = ({ onNavigateToStats })
     setGName('');
     setGDeptId('tahfeez');
     setGBranchId(defaultBranch);
-    setGTeacherId(branchAvailableTeachers[0]?.id || teachers[0]?.id || '');
+    setGTeacherId(branchAvailableTeachers[0]?.id || '');
     setGDays(['السبت', 'الاثنين', 'الأربعاء']);
     setGStartTime('15:30');
     setGEndTime('17:30');
@@ -240,13 +256,13 @@ export const BranchesView: React.FC<BranchesViewProps> = ({ onNavigateToStats })
 
   const handleCreateGroup = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!gName.trim()) return;
+    if (!gName.trim() || !gTeacherId) return;
 
     addGroup({
       name: gName.trim(),
       departmentId: gDeptId || 'tahfeez',
       branchId: gBranchId || branches[0]?.id || 'b1',
-      teacherId: gTeacherId || teachers[0]?.id || '',
+      teacherId: gTeacherId,
       days: gDays.length > 0 ? gDays : ['السبت'],
       startTime: gStartTime || '15:30',
       endTime: gEndTime || '17:30',
@@ -275,7 +291,7 @@ export const BranchesView: React.FC<BranchesViewProps> = ({ onNavigateToStats })
 
   const handleUpdateGroup = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!editingGroup || !gName.trim()) return;
+    if (!editingGroup || !gName.trim() || !gTeacherId) return;
 
     updateGroup(editingGroup.id, {
       name: gName.trim(),
@@ -295,9 +311,9 @@ export const BranchesView: React.FC<BranchesViewProps> = ({ onNavigateToStats })
   };
 
   const handleDeleteGroup = (id: string, name: string) => {
-    const enrolledStudents = students.filter(s => s.tahfeezGroupId === id || s.tarbawiGroupId === id);
-    if (enrolledStudents.length > 0) {
-      alert(`لا يمكن حذف الحلقة (${name}) لوجود ${enrolledStudents.length} طالب مقيدين بها. يرجى نقل الطلاب لحلقة أخرى أولاً.`);
+    const anyLinkedStudents = students.filter(s => s.tahfeezGroupId === id || s.tarbawiGroupId === id);
+    if (anyLinkedStudents.length > 0) {
+      alert(`لا يمكن حذف الحلقة (${name}) لوجود ${anyLinkedStudents.length} طالب مرتبطين بها في السجلات. يرجى نقل الطلاب لحلقة أخرى أولاً أو إيقاف الحلقة.`);
       return;
     }
     if (window.confirm(`هل أنت متأكد من حذف الحلقة القرآنية (${name}) نهائياً؟`)) {
@@ -313,10 +329,17 @@ export const BranchesView: React.FC<BranchesViewProps> = ({ onNavigateToStats })
     }, 4500);
   };
 
-  // Helper calculation for branches
+  // Helper calculation for branches (تعتمد على الطلاب المنتظمين فعلياً)
   const totalCapacity = branches.reduce((sum, b) => sum + (b.capacity || 100), 0);
-  const totalStudents = students.length;
-  const overallOccupancy = totalCapacity > 0 ? Math.round((totalStudents / totalCapacity) * 100) : 0;
+  const allActiveStudentsCount = useMemo(
+    () => students.filter(s => s.status === 'active').length,
+    [students]
+  );
+  const allDroppedStudentsCount = useMemo(
+    () => students.filter(s => s.status === 'dropped').length,
+    [students]
+  );
+  const overallOccupancy = totalCapacity > 0 ? Math.round((allActiveStudentsCount / totalCapacity) * 100) : 0;
   const activeBranchesCount = branches.filter(b => b.active).length;
 
   // مصفوفات منسوبة للفرع النشط حالياً لضمان تطابق الإحصائيات مع الفرع المحدد
@@ -332,8 +355,10 @@ export const BranchesView: React.FC<BranchesViewProps> = ({ onNavigateToStats })
     return selectedBranchId === 'all' ? groups : groups.filter(g => g.branchId === selectedBranchId);
   }, [groups, selectedBranchId]);
 
-  const activeBranchStudents = useMemo(() => {
-    return selectedBranchId === 'all' ? students : students.filter(s => s.branchId === selectedBranchId);
+  const activeBranchRegularStudents = useMemo(() => {
+    return students.filter(
+      s => s.status === 'active' && (selectedBranchId === 'all' || s.branchId === selectedBranchId)
+    );
   }, [students, selectedBranchId]);
 
   // Filtered Teachers
@@ -347,7 +372,7 @@ export const BranchesView: React.FC<BranchesViewProps> = ({ onNavigateToStats })
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase().trim();
         const matchesName = t.fullName.toLowerCase().includes(q);
-        const matchesPhone = t.phone.toLowerCase().includes(q);
+        const matchesPhone = (t.phone || '').toLowerCase().includes(q);
         const matchesNotes = (t.notes || '').toLowerCase().includes(q);
         if (!matchesName && !matchesPhone && !matchesNotes) return false;
       }
@@ -502,7 +527,7 @@ export const BranchesView: React.FC<BranchesViewProps> = ({ onNavigateToStats })
             <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
             <span>{actionNotice}</span>
           </div>
-          <button onClick={() => setActionNotice(null)} className="text-emerald-700 hover:text-emerald-900 text-xs">✕</button>
+          <button onClick={() => setActionNotice(null)} className="text-emerald-700 hover:text-emerald-900 text-xs cursor-pointer">✕</button>
         </div>
       )}
 
@@ -527,15 +552,20 @@ export const BranchesView: React.FC<BranchesViewProps> = ({ onNavigateToStats })
             </div>
 
             <div className="bg-white p-4 rounded-2xl border border-[#E8DCCF] shadow-2xs">
-              <span className="text-[#8C6D53] font-bold block text-[11px]">الطلاب المسجلون</span>
+              <span className="text-[#8C6D53] font-bold block text-[11px]">الطلاب المنتظمون حالياً</span>
               <div className="mt-1 flex items-baseline gap-1.5">
-                <span className="text-2xl font-black text-emerald-800 tabular-nums">{totalStudents}</span>
-                <span className="text-[10px] text-[#8C6D53]">طالب وطالبة</span>
+                <span className="text-2xl font-black text-emerald-800 tabular-nums">{allActiveStudentsCount.toLocaleString()}</span>
+                <span className="text-[10px] text-[#8C6D53]">طالب منتظم</span>
               </div>
+              {allDroppedStudentsCount > 0 && (
+                <span className="text-[10px] text-amber-700 font-semibold block mt-0.5">
+                  بالإضافة إلى {allDroppedStudentsCount} منقطع
+                </span>
+              )}
             </div>
 
             <div className="bg-white p-4 rounded-2xl border border-[#E8DCCF] shadow-2xs">
-              <span className="text-[#8C6D53] font-bold block text-[11px]">متوسط نسبة الإشغال</span>
+              <span className="text-[#8C6D53] font-bold block text-[11px]">متوسط نسبة الإشغال الفعلي</span>
               <div className="mt-1 flex items-baseline gap-1.5">
                 <span className="text-2xl font-black text-[#B9895B] tabular-nums">{overallOccupancy}%</span>
                 <span className="text-[10px] text-[#8C6D53]">من السعة الكلية</span>
@@ -546,6 +576,8 @@ export const BranchesView: React.FC<BranchesViewProps> = ({ onNavigateToStats })
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
             {branches.map(branch => {
               const branchStudents = students.filter(s => s.branchId === branch.id);
+              const branchActiveStudents = branchStudents.filter(s => s.status === 'active');
+              const branchDroppedCount = branchStudents.filter(s => s.status === 'dropped').length;
               const branchTeachers = teachers.filter(t => t.branchId === branch.id);
               const branchGroups = groups.filter(g => g.branchId === branch.id);
               const branchDues = dues.filter(d => d.branchId === branch.id);
@@ -555,7 +587,7 @@ export const BranchesView: React.FC<BranchesViewProps> = ({ onNavigateToStats })
               const collectionRate = totalDue > 0 ? Math.round((collected / totalDue) * 100) : 100;
               
               const bCap = branch.capacity || 100;
-              const occupancyRate = Math.min(100, Math.round((branchStudents.length / bCap) * 100));
+              const occupancyRate = Math.min(100, Math.round((branchActiveStudents.length / bCap) * 100));
               const isSelected = selectedBranchId === branch.id;
 
               return (
@@ -573,7 +605,7 @@ export const BranchesView: React.FC<BranchesViewProps> = ({ onNavigateToStats })
                         </div>
                         <div>
                           <h3 className="font-extrabold text-xs sm:text-sm text-[#4A2F18] line-clamp-1">{branch.name}</h3>
-                          <span className="text-[11px] text-[#8C6D53]">{branch.city || 'الشرقية'}</span>
+                          <span className="text-[11px] text-[#8C6D53]">{branch.city || 'المنيا'}</span>
                         </div>
                       </div>
 
@@ -602,8 +634,11 @@ export const BranchesView: React.FC<BranchesViewProps> = ({ onNavigateToStats })
 
                       <div className="grid grid-cols-3 gap-2 pt-2 border-t border-[#E8DCCF] text-center">
                         <div className="p-2 bg-[#FBF8F5] rounded-xl border border-[#E8DCCF]/60">
-                          <span className="text-[10px] text-[#8C6D53] block">الطلاب</span>
-                          <strong className="text-sm font-black text-[#4A2F18] tabular-nums">{branchStudents.length}</strong>
+                          <span className="text-[10px] text-[#8C6D53] block">المنتظمون</span>
+                          <strong className="text-sm font-black text-[#4A2F18] tabular-nums">{branchActiveStudents.length}</strong>
+                          {branchDroppedCount > 0 && (
+                            <span className="block text-[9px] text-amber-700 font-semibold">+{branchDroppedCount} منقطع</span>
+                          )}
                         </div>
                         <button
                           onClick={() => { setFilterBranchId(branch.id); setSubTab('teachers'); }}
@@ -625,7 +660,7 @@ export const BranchesView: React.FC<BranchesViewProps> = ({ onNavigateToStats })
 
                       <div className="space-y-1 pt-1">
                         <div className="flex items-center justify-between text-[10px] text-[#8C6D53]">
-                          <span>إشغال السعة ({branchStudents.length} من {bCap})</span>
+                          <span>إشغال السعة الفعلي ({branchActiveStudents.length} من {bCap})</span>
                           <span className="font-bold tabular-nums">{occupancyRate}%</span>
                         </div>
                         <div className="w-full bg-[#F6EEE4] h-2 rounded-full overflow-hidden">
@@ -827,7 +862,8 @@ export const BranchesView: React.FC<BranchesViewProps> = ({ onNavigateToStats })
               {filteredTeachers.map(teacher => {
                 const branch = branches.find(b => b.id === teacher.branchId);
                 const assignedGroups = groups.filter(g => g.teacherId === teacher.id);
-                const assignedStudentCount = students.filter(s => 
+                const assignedActiveStudentCount = students.filter(s => 
+                  s.status === 'active' &&
                   assignedGroups.some(g => g.id === s.tahfeezGroupId || g.id === s.tarbawiGroupId)
                 ).length;
 
@@ -868,7 +904,7 @@ export const BranchesView: React.FC<BranchesViewProps> = ({ onNavigateToStats })
                           </div>
                           {teacher.phone && (
                             <a
-                              href={`https://wa.me/20${teacher.phone.replace(/^0+/, '')}`}
+                              href={formatWhatsAppUrl(teacher.phone)}
                               target="_blank"
                               rel="noreferrer"
                               className="text-emerald-700 hover:text-emerald-800 text-[10px] font-bold flex items-center gap-1 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-200"
@@ -896,7 +932,7 @@ export const BranchesView: React.FC<BranchesViewProps> = ({ onNavigateToStats })
                         <div className="pt-2 border-t border-[#E8DCCF]">
                           <div className="flex items-center justify-between text-[11px] text-[#8C6D53] mb-1.5">
                             <span>الحلقات المسندة:</span>
-                            <strong className="text-[#4A2F18]">{assignedGroups.length} حلقة ({assignedStudentCount} طالب)</strong>
+                            <strong className="text-[#4A2F18]">{assignedGroups.length} حلقة ({assignedActiveStudentCount} منتظم)</strong>
                           </div>
 
                           {assignedGroups.length > 0 ? (
@@ -995,12 +1031,12 @@ export const BranchesView: React.FC<BranchesViewProps> = ({ onNavigateToStats })
             </div>
 
             <div className="bg-white p-4 rounded-2xl border border-[#E8DCCF] shadow-2xs">
-              <span className="text-[#8C6D53] font-bold block text-[11px]">متوسط عدد الطلاب للحلقة</span>
+              <span className="text-[#8C6D53] font-bold block text-[11px]">متوسط المنتظمين للحلقة</span>
               <div className="mt-1 flex items-baseline gap-1.5">
                 <span className="text-2xl font-black text-[#4A2F18] tabular-nums">
-                  {activeBranchGroups.length > 0 ? Math.round(activeBranchStudents.length / activeBranchGroups.length) : 0}
+                  {activeBranchGroups.length > 0 ? Math.round(activeBranchRegularStudents.length / activeBranchGroups.length) : 0}
                 </span>
-                <span className="text-[10px] text-[#8C6D53]">طالب / حلقة</span>
+                <span className="text-[10px] text-[#8C6D53]">طالب منتظم / حلقة</span>
               </div>
             </div>
           </div>
@@ -1102,10 +1138,11 @@ export const BranchesView: React.FC<BranchesViewProps> = ({ onNavigateToStats })
                 const teacher = teachers.find(t => t.id === group.teacherId);
                 const isTahfeez = group.departmentId === 'tahfeez';
                 
-                const enrolledStudents = students.filter(s => 
-                  s.tahfeezGroupId === group.id || s.tarbawiGroupId === group.id
+                const enrolledActiveStudents = students.filter(s => 
+                  s.status === 'active' &&
+                  (s.tahfeezGroupId === group.id || s.tarbawiGroupId === group.id)
                 );
-                const studentCount = enrolledStudents.length;
+                const studentCount = enrolledActiveStudents.length;
                 const capacity = group.capacity || 20;
                 const occupancyRate = Math.min(100, Math.round((studentCount / capacity) * 100));
 
@@ -1161,7 +1198,7 @@ export const BranchesView: React.FC<BranchesViewProps> = ({ onNavigateToStats })
 
                           {teacher?.phone && (
                             <a
-                              href={`https://wa.me/20${teacher.phone.replace(/^0+/, '')}`}
+                              href={formatWhatsAppUrl(teacher.phone)}
                               target="_blank"
                               rel="noreferrer"
                               className="text-emerald-700 p-1.5 hover:bg-emerald-50 rounded-lg transition"
@@ -1185,7 +1222,7 @@ export const BranchesView: React.FC<BranchesViewProps> = ({ onNavigateToStats })
 
                         <div className="pt-2 border-t border-[#E8DCCF] space-y-1.5">
                           <div className="flex items-center justify-between text-[11px]">
-                            <span className="text-[#8C6D53]">إشغال الحلقة:</span>
+                            <span className="text-[#8C6D53]">إشغال الحلقة الفعلي:</span>
                             <div className="flex items-center gap-1 font-bold">
                               <span className="text-[#4A2F18] tabular-nums font-black">{studentCount}</span>
                               <span className="text-[#8C6D53]">من {capacity} طالباً</span>
@@ -1213,10 +1250,10 @@ export const BranchesView: React.FC<BranchesViewProps> = ({ onNavigateToStats })
                       <button
                         onClick={() => setViewingGroupStudents(group)}
                         className="py-1.5 px-3 bg-[#F6EEE4] hover:bg-[#EADDCF] text-[#4A2F18] rounded-xl text-xs font-bold transition flex items-center justify-center gap-1 cursor-pointer"
-                        title="عرض قائمة الطلاب المقيدين بهذه الحلقة"
+                        title="عرض قائمة الطلاب المنتظمين بهذه الحلقة"
                       >
                         <GraduationCap className="w-3.5 h-3.5 text-[#8C6D53]" />
-                        <span>عرض الطلاب ({studentCount})</span>
+                        <span>عرض المنتظمين ({studentCount})</span>
                       </button>
 
                       {currentUser?.role === 'admin' && (
@@ -1277,7 +1314,7 @@ export const BranchesView: React.FC<BranchesViewProps> = ({ onNavigateToStats })
                 <input
                   type="text"
                   required
-                  placeholder="مثال: فرع روضة الإيمان — ديرب نجم"
+                  placeholder="مثال: فرع الساري — المنيا"
                   value={bName}
                   onChange={(e) => setBName(e.target.value)}
                   className="w-full px-3 py-2 rounded-xl border border-[#E8DCCF] bg-[#FBF8F5] font-semibold"
@@ -1289,7 +1326,7 @@ export const BranchesView: React.FC<BranchesViewProps> = ({ onNavigateToStats })
                   <label className="block text-xs font-bold text-[#4A2F18] mb-1">المدينة / المركز</label>
                   <input
                     type="text"
-                    placeholder="مثال: الزقازيق"
+                    placeholder="مثال: المنيا"
                     value={bCity}
                     onChange={(e) => setBCity(e.target.value)}
                     className="w-full px-3 py-2 rounded-xl border border-[#E8DCCF] bg-[#FBF8F5]"
@@ -1334,7 +1371,7 @@ export const BranchesView: React.FC<BranchesViewProps> = ({ onNavigateToStats })
                   <input
                     type="number"
                     min="10"
-                    max="1000"
+                    max="2000"
                     value={bCapacity}
                     onChange={(e) => setBCapacity(Number(e.target.value))}
                     className="w-full px-3 py-2 rounded-xl border border-[#E8DCCF] bg-[#FBF8F5] font-bold tabular-nums"
@@ -1441,11 +1478,24 @@ export const BranchesView: React.FC<BranchesViewProps> = ({ onNavigateToStats })
                   <label className="block text-xs font-bold text-[#4A2F18] mb-1">الطاقة الاستيعابية</label>
                   <input
                     type="number"
+                    min="10"
+                    max="2000"
                     value={editingBranch.capacity || 100}
                     onChange={(e) => setEditingBranch({ ...editingBranch, capacity: Number(e.target.value) })}
                     className="w-full px-3 py-2 rounded-xl border border-[#E8DCCF] bg-[#FBF8F5] font-bold"
                   />
                 </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-[#4A2F18] mb-1">ملاحظات الفرع</label>
+                <textarea
+                  rows={2}
+                  placeholder="ملاحظات اختيارية عن مقر الفرع أو تجهيزاته..."
+                  value={editingBranch.notes || ''}
+                  onChange={(e) => setEditingBranch({ ...editingBranch, notes: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl border border-[#E8DCCF] bg-[#FBF8F5]"
+                />
               </div>
 
               <div className="pt-3 border-t border-[#E8DCCF] flex items-center justify-end gap-2 shrink-0">
@@ -1526,15 +1576,18 @@ export const BranchesView: React.FC<BranchesViewProps> = ({ onNavigateToStats })
               </div>
 
               <div className="space-y-1.5 p-3 bg-[#FBF8F5] rounded-xl border border-[#E8DCCF]">
-                <label className="block text-xs font-bold text-[#4A2F18]">الأقسام التي يُدرّس بها المعلم:</label>
+                <label className="block text-xs font-bold text-[#4A2F18]">الأقسام التي يُدرّس بها المعلم (قسم واحد على الأقل):</label>
                 <div className="flex items-center gap-4 pt-1">
                   <label className="flex items-center gap-2 cursor-pointer font-bold text-xs text-[#4A2F18]">
                     <input
                       type="checkbox"
                       checked={tDeptIds.includes('tahfeez')}
                       onChange={(e) => {
-                        if (e.target.checked) setTDeptIds(prev => [...prev, 'tahfeez']);
-                        else setTDeptIds(prev => prev.filter(d => d !== 'tahfeez'));
+                        if (e.target.checked) {
+                          setTDeptIds(prev => [...prev, 'tahfeez']);
+                        } else if (tDeptIds.length > 1) {
+                          setTDeptIds(prev => prev.filter(d => d !== 'tahfeez'));
+                        }
                       }}
                       className="w-4 h-4 text-[#4A2F18] rounded cursor-pointer"
                     />
@@ -1546,8 +1599,11 @@ export const BranchesView: React.FC<BranchesViewProps> = ({ onNavigateToStats })
                       type="checkbox"
                       checked={tDeptIds.includes('tarbawi')}
                       onChange={(e) => {
-                        if (e.target.checked) setTDeptIds(prev => [...prev, 'tarbawi']);
-                        else setTDeptIds(prev => prev.filter(d => d !== 'tarbawi'));
+                        if (e.target.checked) {
+                          setTDeptIds(prev => [...prev, 'tarbawi']);
+                        } else if (tDeptIds.length > 1) {
+                          setTDeptIds(prev => prev.filter(d => d !== 'tarbawi'));
+                        }
                       }}
                       className="w-4 h-4 text-[#4A2F18] rounded cursor-pointer"
                     />
@@ -1652,9 +1708,7 @@ export const BranchesView: React.FC<BranchesViewProps> = ({ onNavigateToStats })
                       const newB = e.target.value;
                       setGBranchId(newB);
                       const branchTeachers = teachers.filter(t => t.branchId === newB && t.active);
-                      if (branchTeachers.length > 0) {
-                        setGTeacherId(branchTeachers[0].id);
-                      }
+                      setGTeacherId(branchTeachers[0]?.id || '');
                     }}
                     className="w-full px-3 py-2 rounded-xl border border-[#E8DCCF] bg-[#FBF8F5] font-bold text-xs focus:outline-none focus:border-[#4A2F18]"
                   >
@@ -1667,19 +1721,25 @@ export const BranchesView: React.FC<BranchesViewProps> = ({ onNavigateToStats })
 
               <div>
                 <label className="block text-xs font-bold text-[#4A2F18] mb-1">المحفظ أو الشيخ المسؤول عن الحلقة *</label>
-                {teachers.length === 0 ? (
+                {modalAvailableTeachers.length === 0 ? (
                   <div className="p-3 bg-amber-50 rounded-xl border border-amber-200 text-amber-900 text-xs">
-                    <span>تنبيه: لا يوجد معلّمون مسجلون في النظام حتى الآن. يُرجى </span>
+                    <span>تنبيه: لا يوجد معلّمون نشطون مسجلون في هذا الفرع. يُرجى </span>
                     <button
                       type="button"
                       onClick={() => {
                         setIsAddGroupOpen(false);
                         setEditingGroup(null);
-                        handleOpenAddTeacher();
+                        setTFullName('');
+                        setTPhone('');
+                        setTBranchId(gBranchId);
+                        setTDeptIds([gDeptId || 'tahfeez']);
+                        setTNotes('');
+                        setTActive(true);
+                        setIsAddTeacherOpen(true);
                       }}
                       className="font-bold underline text-[#4A2F18] cursor-pointer"
                     >
-                      إضافة معلم أولاً
+                      إضافة معلم للفرع أولاً
                     </button>
                   </div>
                 ) : (
@@ -1690,20 +1750,17 @@ export const BranchesView: React.FC<BranchesViewProps> = ({ onNavigateToStats })
                     required
                   >
                     <option value="">-- اختر الشيخ المحفظ المسؤول --</option>
-                    {teachers.map(t => {
-                      const branch = branches.find(b => b.id === t.branchId);
-                      return (
-                        <option key={t.id} value={t.id}>
-                          {t.fullName} ({branch?.name || 'الفرع الرئيسي'})
-                        </option>
-                      );
-                    })}
+                    {modalAvailableTeachers.map(t => (
+                      <option key={t.id} value={t.id}>
+                        {t.fullName}
+                      </option>
+                    ))}
                   </select>
                 )}
               </div>
 
               <div className="space-y-1.5 p-3 bg-[#FBF8F5] rounded-xl border border-[#E8DCCF]">
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between flex-wrap gap-1">
                   <label className="block text-xs font-bold text-[#4A2F18]">أيام انعقاد الحلقة:</label>
                   <div className="flex items-center gap-1.5 text-[10px]">
                     <button
@@ -1783,7 +1840,7 @@ export const BranchesView: React.FC<BranchesViewProps> = ({ onNavigateToStats })
                   <input
                     type="number"
                     min="5"
-                    max="60"
+                    max="100"
                     value={gCapacity}
                     onChange={(e) => setGCapacity(Number(e.target.value))}
                     className="w-full px-3 py-2 rounded-xl border border-[#E8DCCF] bg-[#FBF8F5] font-bold text-xs"
@@ -1825,7 +1882,8 @@ export const BranchesView: React.FC<BranchesViewProps> = ({ onNavigateToStats })
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 bg-[#4A2F18] hover:bg-[#382312] text-white rounded-xl font-bold transition shadow-xs cursor-pointer"
+                  disabled={modalAvailableTeachers.length === 0}
+                  className="px-5 py-2 bg-[#4A2F18] hover:bg-[#382312] text-white rounded-xl font-bold transition shadow-xs cursor-pointer disabled:opacity-50"
                 >
                   {editingGroup ? 'حفظ تعديلات الحلقة' : 'إضافة الحلقة الآن'}
                 </button>
@@ -1842,7 +1900,7 @@ export const BranchesView: React.FC<BranchesViewProps> = ({ onNavigateToStats })
               <div className="flex items-center gap-2.5">
                 <GraduationCap className="w-5 h-5 text-[#D4AF37]" />
                 <div>
-                  <h3 className="text-sm font-bold">الطلاب المقيدون في: {viewingGroupStudents.name}</h3>
+                  <h3 className="text-sm font-bold">الطلاب المنتظمون في: {viewingGroupStudents.name}</h3>
                   <span className="text-[11px] text-[#D8C3AE]">
                     {branches.find(b => b.id === viewingGroupStudents.branchId)?.name} • المحفظ: {teachers.find(t => t.id === viewingGroupStudents.teacherId)?.fullName || 'غير محدد'}
                   </span>
@@ -1859,13 +1917,14 @@ export const BranchesView: React.FC<BranchesViewProps> = ({ onNavigateToStats })
             <div className="p-4 overflow-y-auto flex-1 space-y-3">
               {(() => {
                 const enrolled = students.filter(s => 
-                  s.tahfeezGroupId === viewingGroupStudents.id || s.tarbawiGroupId === viewingGroupStudents.id
+                  s.status === 'active' &&
+                  (s.tahfeezGroupId === viewingGroupStudents.id || s.tarbawiGroupId === viewingGroupStudents.id)
                 );
 
                 if (enrolled.length === 0) {
                   return (
                     <div className="p-8 text-center text-xs text-[#8C6D53] bg-[#FBF8F5] rounded-xl border border-[#E8DCCF]">
-                      <p>لا يوجد طلاب مسجلون في هذه الحلقة حالياً.</p>
+                      <p>لا يوجد طلاب منتظمون مسجلون في هذه الحلقة حالياً.</p>
                       <p className="text-[11px] mt-1 text-[#A27B5C]">يمكنك تسكين الطلاب في هذه الحلقة من تبويب (الطلاب والتقديم).</p>
                     </div>
                   );
