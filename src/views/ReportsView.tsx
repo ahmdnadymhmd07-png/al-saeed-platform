@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
 import { 
   FileText, 
@@ -11,14 +11,187 @@ import {
   AlertTriangle,
   Building2,
   PenTool,
-  ClipboardList
+  ClipboardList,
+  Search,
+  ChevronDown,
+  Check,
+  X,
+  RotateCcw
 } from 'lucide-react';
 
 interface ReportsViewProps {
-  onOpenGateReport: () => void;
+  onOpenGateReport?: () => void;
 }
 
-export const ReportsView: React.FC<ReportsViewProps> = ({ onOpenGateReport }) => {
+const normalizeArabicText = (text: string): string =>
+  String(text || '')
+    .toLowerCase()
+    .replace(/[\u064B-\u0652]/g, '')
+    .replace(/[أإآ]/g, 'ا')
+    .replace(/ة/g, 'ه')
+    .replace(/ى/g, 'ي')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+interface SearchableOption {
+  value: string;
+  label: string;
+  subLabel?: string;
+  group?: string;
+}
+
+interface SearchableDropdownProps {
+  options: SearchableOption[];
+  value: string;
+  onChange: (value: string) => void;
+  placeholder?: string;
+  searchPlaceholder?: string;
+  emptyMessage?: string;
+  className?: string;
+}
+
+const SearchableDropdown: React.FC<SearchableDropdownProps> = ({
+  options,
+  value,
+  onChange,
+  placeholder = 'اختر من القائمة...',
+  searchPlaceholder = 'اكتب للبحث السريع...',
+  emptyMessage = 'لا توجد نتائج مطابقة',
+  className = ''
+}) => {
+  const [isOpen, setIsOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const containerRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  const selectedOption = useMemo(
+    () => options.find((opt) => opt.value === value),
+    [options, value]
+  );
+
+  const filteredOptions = useMemo(() => {
+    const q = normalizeArabicText(query);
+    if (!q) return options;
+    return options.filter((opt) => {
+      const labelMatch = normalizeArabicText(opt.label).includes(q);
+      const subMatch = opt.subLabel ? normalizeArabicText(opt.subLabel).includes(q) : false;
+      const groupMatch = opt.group ? normalizeArabicText(opt.group).includes(q) : false;
+      return labelMatch || subMatch || groupMatch;
+    });
+  }, [options, query]);
+
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+        setIsOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
+
+  useEffect(() => {
+    if (isOpen) {
+      setTimeout(() => inputRef.current?.focus(), 40);
+    } else {
+      setQuery('');
+    }
+  }, [isOpen]);
+
+  return (
+    <div ref={containerRef} className={`relative ${className}`}>
+      <button
+        type="button"
+        onClick={() => setIsOpen((prev) => !prev)}
+        className="w-full flex items-center justify-between gap-2 px-3 py-2 text-xs rounded-lg border border-[#E8DCCF] bg-white font-bold text-[#4A2F18] hover:border-[#B9895B] transition cursor-pointer text-right"
+      >
+        <div className="min-w-0 flex-1 truncate">
+          {selectedOption ? (
+            <span>
+              {selectedOption.label}
+              {selectedOption.subLabel && (
+                <span className="text-[11px] font-normal text-[#8C6D53] mr-1.5">
+                  ({selectedOption.subLabel})
+                </span>
+              )}
+            </span>
+          ) : (
+            <span className="text-[#8C6D53] font-normal">{placeholder}</span>
+          )}
+        </div>
+        <ChevronDown className={`w-4 h-4 text-[#8C6D53] shrink-0 transition-transform ${isOpen ? 'rotate-180' : ''}`} />
+      </button>
+
+      {isOpen && (
+        <div className="absolute z-50 mt-1 w-full min-w-[260px] bg-white rounded-xl border border-[#D8C3AE] shadow-xl overflow-hidden">
+          <div className="p-2 bg-[#FBF8F5] border-b border-[#E8DCCF] flex items-center gap-1.5">
+            <Search className="w-3.5 h-3.5 text-[#8C6D53] shrink-0" />
+            <input
+              ref={inputRef}
+              type="text"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder={searchPlaceholder}
+              className="w-full text-xs bg-transparent focus:outline-hidden text-[#4A2F18] placeholder:text-[#8C6D53]"
+            />
+            {query && (
+              <button
+                type="button"
+                onClick={() => setQuery('')}
+                className="p-0.5 text-[#8C6D53] hover:text-[#4A2F18] cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+
+          <div className="max-h-60 overflow-y-auto divide-y divide-[#F6EEE4]">
+            {filteredOptions.length === 0 ? (
+              <div className="py-5 px-3 text-center text-[11px] text-[#8C6D53]">
+                {emptyMessage}
+              </div>
+            ) : (
+              filteredOptions.map((opt) => {
+                const isSelected = opt.value === value;
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => {
+                      onChange(opt.value);
+                      setIsOpen(false);
+                    }}
+                    className={`w-full px-3 py-2.5 text-right text-xs flex items-center justify-between gap-2 transition cursor-pointer ${
+                      isSelected
+                        ? 'bg-[#4A2F18] text-white font-bold'
+                        : 'text-[#4A2F18] hover:bg-[#FBF8F5]'
+                    }`}
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate">{opt.label}</div>
+                      {opt.subLabel && (
+                        <div
+                          className={`text-[10px] truncate mt-0.5 ${
+                            isSelected ? 'text-[#D8C3AE]' : 'text-[#8C6D53]'
+                          }`}
+                        >
+                          {opt.subLabel}
+                        </div>
+                      )}
+                    </div>
+                    {isSelected && <Check className="w-4 h-4 shrink-0 text-[#D8C3AE]" />}
+                  </button>
+                );
+              })
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+export const ReportsView: React.FC<ReportsViewProps> = () => {
   const { 
     students = [], 
     teachers = [], 
@@ -32,15 +205,23 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ onOpenGateReport }) =>
     getStudentAbsenceCountThisMonth 
   } = useApp();
 
-  // Active Report / Document Type
+  // نوع المستند أو التقرير النشط
   const [activeReportType, setActiveReportType] = useState<string>('guardian_summons');
   const [selectedStudentForDoc, setSelectedStudentForDoc] = useState<string>(students[0]?.id || '');
   const [selectedGroupForRoll, setSelectedGroupForRoll] = useState<string>(groups[0]?.id || '');
 
-  // Full direct editing capability state for any report
+  // وضع التعديل المباشر على الورقة
   const [isEditable, setIsEditable] = useState<boolean>(true);
 
-  // Dedicated summons letter customization state
+  // فلاتر البحث والتصفية للتقارير والكشوف
+  const [reportSearchQuery, setReportSearchQuery] = useState<string>('');
+  const [reportGroupFilter, setReportGroupFilter] = useState<string>('all');
+  const [studentStatusFilter, setStudentStatusFilter] = useState<string>('active');
+  const [financeStatusFilter, setFinanceStatusFilter] = useState<string>('unpaid');
+  const [financeMonthFilter, setFinanceMonthFilter] = useState<string>('all');
+  const [teacherDateFilter, setTeacherDateFilter] = useState<string>(new Date().toISOString().slice(0, 10));
+
+  // حالات تخصيص خطاب استدعاء ولي الأمر
   const [summonsTitle, setSummonsTitle] = useState<string>('خطاب استدعاء ولي أمر رسمي (شؤون الانضباط)');
   const [summonsSubtitle, setSummonsSubtitle] = useState<string>('يُسلّم باليد للطالب لتبليغ ولي الأمر بالحضور لمقر إدارة المدرسة');
   const [summonsReasonKind, setSummonsReasonKind] = useState<string>('تكرار الغياب');
@@ -56,57 +237,247 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ onOpenGateReport }) =>
     'أقر أنا ولي أمر الطالب المذكور أعلاه باستلامي خطاب الاستدعاء الرسمي الصادر من مدرسة السعيد القرآنية، وسأحضر للإدارة بمشيئة الله تعالى في الموعد المحدد.'
   );
 
+  // بناء نص خطاب الاستدعاء ديناميكياً حسب السبب والمهلة والمشرف
+  const buildSummonsTemplate = (kind: string, officer: string, deadline: string) => {
+    const safeOfficer = officer.trim() || 'المشرف العام';
+    const safeDeadline = deadline.trim() || 'خلال 48 ساعة';
+
+    if (kind === 'تراجع الحفظ') {
+      return {
+        body: `نحيط سيادتكم علماً بوجود تراجع ملحوظ في مستوى حفظ ومراجعة نجلكم خلال الفترة الأخيرة، وحرصاً على تقدمه القرآني، نرجو من سيادتكم التكرم بالحضور لمقر إدارة المدرسة لمقابلة ${safeOfficer} في موعد غايته (${safeDeadline}) للتشاور ووضع خطة تحسين مشتركة.`,
+        warning: 'ملاحظة: التعاون بين البيت والمدرسة ركيزة أساسية لتثبيت حفظ كتاب الله تعالى.'
+      };
+    }
+    if (kind === 'مخالفة سلوكية') {
+      return {
+        body: `نحيط سيادتكم علماً بصدور ملاحظة سلوكية تستوجب حضوركم العاجل لمقر المدرسة لمقابلة ${safeOfficer} في موعد غايته (${safeDeadline}) لمناقشة الأمر مع الإدارة التربوية.`,
+        warning: 'تنبيه هام: الانضباط الأخلاقي شرط أساسي للاستمرار في حلقات القرآن الكريم.'
+      };
+    }
+    if (kind === 'متأخرات مالية') {
+      return {
+        body: `نحيط سيادتكم علماً بوجود متأخرات في الرسوم الشهرية المقررة، ويرجى التكرم بمراجعة مكتب الحسابات والشؤون المالية بالمدرسة في موعد غايته (${safeDeadline}) لتسوية الموقف.`,
+        warning: 'تنبيه: لتجنب تعليق استلام الكتب أو تعليق الدخول يرجى المبادرة بالتسوية.'
+      };
+    }
+    return {
+      body: `نحيط سيادتكم علماً بأنه نظراً لتغيب نجلكم وتجاوزه الحد المقرر في لائحة الانضباط لمدرسة السعيد القرآنية، نرجو من سيادتكم التكرم بالحضور لمقر إدارة المدرسة لمقابلة ${safeOfficer} في موعد غايته (${safeDeadline}) من تاريخ هذا الخطاب.`,
+      warning: 'تنبيه هام: عدم الحضور يترتب عليه تعليق دخول الطالب للحلقات القرآنية وفق اللائحة المعتمدة بالمدرسة.'
+    };
+  };
+
   const handleReasonKindChange = (kind: string) => {
     setSummonsReasonKind(kind);
-    if (kind === 'تكرار الغياب') {
-      setSummonsBody(`نحيط سيادتكم علماً بأنه نظراً لتغيب نجلكم وتجاوزه الحد المقرر في لائحة الانضباط لمدرسة السعيد القرآنية، نرجو من سيادتكم التكرم بالحضور لمقر إدارة المدرسة لمقابلة ${summonsOfficer} في موعد غايته (${summonsDeadline}) من تاريخ هذا الخطاب.`);
-      setSummonsWarning('تنبيه هام: عدم الحضور يترتب عليه تعليق دخول الطالب للحلقات القرآنية وفق اللائحة المعتمدة بالمدرسة.');
-    } else if (kind === 'تراجع الحفظ') {
-      setSummonsBody(`نحيط سيادتكم علماً بوجود تراجع ملحوظ في مستوى حفظ ومراجعة نجلكم خلال الفترة الأخيرة، وحرصاً على تقدمه القرآني، نرجو من سيادتكم التكرم بالحضور لمقابلة ${summonsOfficer} في موعد غايته (${summonsDeadline}) للتشاور ووضع خطة تحسين مشتركة.`);
-      setSummonsWarning('ملاحظة: التعاون بين البيت والمدرسة ركيزة أساسية لتثبيت حفظ كتاب الله تعالى.');
-    } else if (kind === 'مخالفة سلوكية') {
-      setSummonsBody(`نحيط سيادتكم علماً بصدور ملاحظة سلوكية تستوجب حضوركم العاجل لمقر المدرسة لمقابلة ${summonsOfficer} في موعد غايته (${summonsDeadline}) لمناقشة الأمر مع الإدارة التربوية.`);
-      setSummonsWarning('تنبيه هام: الانضباط الأخلاقي شرط أساسي للاستمرار في حلقات القرآن الكريم.');
-    } else if (kind === 'متأخرات مالية') {
-      setSummonsBody(`نحيط سيادتكم علماً بوجود متأخرات في الرسوم الشهرية المقررة، ويرجى التكرم بمراجعة مكتب الحسابات والشؤون المالية بالمدرسة في موعد غايته (${summonsDeadline}) لتسوية الموقف.`);
-      setSummonsWarning('تنبيه: لتجنب تعليق استلام الكتب أو تعليق الدخول يرجى المبادرة بالتسوية.');
-    }
+    const tpl = buildSummonsTemplate(kind, summonsOfficer, summonsDeadline);
+    setSummonsBody(tpl.body);
+    setSummonsWarning(tpl.warning);
+  };
+
+  const handleDeadlineChange = (val: string) => {
+    setSummonsDeadline(val);
+    const tpl = buildSummonsTemplate(summonsReasonKind, summonsOfficer, val);
+    setSummonsBody(tpl.body);
+  };
+
+  const handleOfficerChange = (val: string) => {
+    setSummonsOfficer(val);
+    const tpl = buildSummonsTemplate(summonsReasonKind, val, summonsDeadline);
+    setSummonsBody(tpl.body);
   };
 
   const handleResetSummons = () => {
     setSummonsTitle('خطاب استدعاء ولي أمر رسمي (شؤون الانضباط)');
     setSummonsSubtitle('يُسلّم باليد للطالب لتبليغ ولي الأمر بالحضور لمقر إدارة المدرسة');
-    setSummonsBody('نحيط سيادتكم علماً بأنه نظراً لتغيب نجلكم وتجاوزه الحد المقرر في لائحة الانضباط لمدرسة السعيد القرآنية، نرجو من سيادتكم التكرم بالحضور لمقر إدارة المدرسة لمقابلة المشرف العام في موعد غايته (خلال 48 ساعة) من تاريخ هذا الخطاب.');
-    setSummonsWarning('تنبيه هام: عدم الحضور يترتب عليه تعليق دخول الطالب للحلقات القرآنية وفق اللائحة المعتمدة بالمدرسة.');
-    setSummonsTearoffText('أقر أنا ولي أمر الطالب المذكور أعلاه باستلامي خطاب الاستدعاء الرسمي الصادر من مدرسة السعيد القرآنية، وسأحضر للإدارة بمشيئة الله تعالى في الموعد المحدد.');
     setSummonsReasonKind('تكرار الغياب');
     setSummonsDeadline('خلال 48 ساعة');
     setSummonsOfficer('المشرف العام');
+    const tpl = buildSummonsTemplate('تكرار الغياب', 'المشرف العام', 'خلال 48 ساعة');
+    setSummonsBody(tpl.body);
+    setSummonsWarning(tpl.warning);
+    setSummonsTearoffText('أقر أنا ولي أمر الطالب المذكور أعلاه باستلامي خطاب الاستدعاء الرسمي الصادر من مدرسة السعيد القرآنية، وسأحضر للإدارة بمشيئة الله تعالى في الموعد المحدد.');
   };
 
-  // Filter students by branch
-  const branchStudents = selectedBranchId === 'all' ? students : students.filter(s => s.branchId === selectedBranchId);
-  const currentBranchName = selectedBranchId === 'all' 
-    ? 'الإدارة المركزية (كافة الفروع)' 
-    : (branches.find(b => b.id === selectedBranchId)?.name || 'الفرع المعتمد');
+  // تصفية البيانات الأساسية حسب الفرع المختار
+  const branchStudents = useMemo(
+    () => (selectedBranchId === 'all' ? students : students.filter((s) => s.branchId === selectedBranchId)),
+    [students, selectedBranchId]
+  );
 
-  // Active student object
-  const targetStudent = students.find(s => s.id === selectedStudentForDoc) || branchStudents[0] || students[0];
+  const branchGroups = useMemo(
+    () =>
+      groups.filter(
+        (g) =>
+          g.active !== false &&
+          (selectedBranchId === 'all' || !g.branchId || g.branchId === selectedBranchId)
+      ),
+    [groups, selectedBranchId]
+  );
 
-  // Group safely fallback for paper roll sheet
-  const activeRollGroup = groups.find(g => g.id === selectedGroupForRoll) || groups[0];
-  const activeRollTeacher = teachers.find(t => t.id === activeRollGroup?.teacherId);
-  const activeRollStudents = activeRollGroup 
-    ? students.filter(s => s.tahfeezGroupId === activeRollGroup.id || s.tarbawiGroupId === activeRollGroup.id)
-    : [];
+  const currentBranchName =
+    selectedBranchId === 'all'
+      ? 'الإدارة المركزية (كافة الفروع)'
+      : branches.find((b) => b.id === selectedBranchId)?.name || 'الفرع المعتمد';
 
-  // Banned students today
-  const bannedStudents = branchStudents.filter(s => checkStudentBan && checkStudentBan(s.id).isBanned);
+  // خيارات القائمة القابلة للبحث لاختيار الطالب في خطاب الاستدعاء
+  const studentSearchOptions: SearchableOption[] = useMemo(() => {
+    return branchStudents.map((s) => {
+      const grpName = groups.find((g) => g.id === s.tahfeezGroupId)?.name || 'حلقة عامة';
+      const statusTag = s.status === 'dropped' ? ' • منقطع' : s.status === 'suspended' ? ' • مفصول مؤقتاً' : '';
+      return {
+        value: s.id,
+        label: s.fullName,
+        subLabel: `${s.grade} • ${grpName}${s.guardianPhone ? ` • ${s.guardianPhone}` : ''}${statusTag}`
+      };
+    });
+  }, [branchStudents, groups]);
 
-  // Trigger print
+  // خيارات القائمة القابلة للبحث لاختيار الحلقة في كشف التحضير الورقي
+  const groupSearchOptions: SearchableOption[] = useMemo(() => {
+    return branchGroups.map((g) => {
+      const teacherName = teachers.find((t) => t.id === g.teacherId)?.fullName || 'المحفظ';
+      const branchName = selectedBranchId === 'all' ? branches.find((b) => b.id === g.branchId)?.name : '';
+      return {
+        value: g.id,
+        label: g.name,
+        subLabel: [teacherName, branchName, g.days?.join('، ')].filter(Boolean).join(' • ')
+      };
+    });
+  }, [branchGroups, teachers, branches, selectedBranchId]);
+
+  // ضبط الاختيار الافتراضي للطالب والحلقة عند تغيير الفرع
+  useEffect(() => {
+    if (branchStudents.length > 0 && !branchStudents.some((s) => s.id === selectedStudentForDoc)) {
+      setSelectedStudentForDoc(branchStudents[0].id);
+    }
+  }, [branchStudents, selectedStudentForDoc]);
+
+  useEffect(() => {
+    if (branchGroups.length > 0 && !branchGroups.some((g) => g.id === selectedGroupForRoll)) {
+      setSelectedGroupForRoll(branchGroups[0].id);
+    }
+  }, [branchGroups, selectedGroupForRoll]);
+
+  // إعادة ضبط فلاتر الجدول عند تبديل نوع التقرير
+  const handleSelectReportType = (typeId: string) => {
+    setActiveReportType(typeId);
+    setReportSearchQuery('');
+    setReportGroupFilter('all');
+  };
+
+  // الطالب المختار لخطاب الاستدعاء
+  const targetStudent =
+    branchStudents.find((s) => s.id === selectedStudentForDoc) || branchStudents[0] || students[0];
+
+  // الحلقة المختارة لكشف التحضير الورقي (المنتظمون فقط)
+  const activeRollGroup = branchGroups.find((g) => g.id === selectedGroupForRoll) || branchGroups[0];
+  const activeRollTeacher = teachers.find((t) => t.id === activeRollGroup?.teacherId);
+  const activeRollStudents = useMemo(() => {
+    if (!activeRollGroup) return [];
+    return students.filter(
+      (s) =>
+        s.status === 'active' &&
+        (s.tahfeezGroupId === activeRollGroup.id || s.tarbawiGroupId === activeRollGroup.id)
+    );
+  }, [students, activeRollGroup]);
+
+  // بيانات كشف الممنوعين من الدخول بعد الفلترة
+  const filteredBannedStudents = useMemo(() => {
+    const qNorm = normalizeArabicText(reportSearchQuery);
+    const rawQ = reportSearchQuery.trim();
+    return branchStudents.filter((s) => {
+      if (!checkStudentBan || !checkStudentBan(s.id).isBanned) return false;
+      if (reportGroupFilter !== 'all' && s.tahfeezGroupId !== reportGroupFilter && s.tarbawiGroupId !== reportGroupFilter) {
+        return false;
+      }
+      if (rawQ) {
+        const nameMatch = normalizeArabicText(s.fullName).includes(qNorm);
+        const phoneMatch = (s.guardianPhone || '').includes(rawQ);
+        if (!nameMatch && !phoneMatch) return false;
+      }
+      return true;
+    });
+  }, [branchStudents, checkStudentBan, reportGroupFilter, reportSearchQuery]);
+
+  // بيانات كشف الطلاب العام بعد الفلترة
+  const filteredGeneralStudents = useMemo(() => {
+    const qNorm = normalizeArabicText(reportSearchQuery);
+    const rawQ = reportSearchQuery.trim();
+    return branchStudents.filter((s) => {
+      if (studentStatusFilter !== 'all' && s.status !== studentStatusFilter) return false;
+      if (reportGroupFilter !== 'all' && s.tahfeezGroupId !== reportGroupFilter && s.tarbawiGroupId !== reportGroupFilter) {
+        return false;
+      }
+      if (rawQ) {
+        const nameMatch = normalizeArabicText(s.fullName).includes(qNorm);
+        const phoneMatch = (s.guardianPhone || '').includes(rawQ);
+        if (!nameMatch && !phoneMatch) return false;
+      }
+      return true;
+    });
+  }, [branchStudents, studentStatusFilter, reportGroupFilter, reportSearchQuery]);
+
+  // الأشهر المتاحة في الاستحقاقات المالية
+  const availableFinanceMonths = useMemo(() => {
+    const set = new Set<string>();
+    dues.forEach((d) => {
+      if (selectedBranchId !== 'all' && d.branchId !== selectedBranchId) return;
+      if (d.month) set.add(d.month);
+    });
+    return Array.from(set).sort((a, b) => b.localeCompare(a));
+  }, [dues, selectedBranchId]);
+
+  // بيانات التقرير المالي بعد الفلترة
+  const filteredDues = useMemo(() => {
+    const qNorm = normalizeArabicText(reportSearchQuery);
+    const rawQ = reportSearchQuery.trim();
+    return dues.filter((d) => {
+      if (selectedBranchId !== 'all' && d.branchId !== selectedBranchId) return false;
+      if (financeStatusFilter === 'unpaid' && d.status === 'paid') return false;
+      if (financeStatusFilter === 'paid' && d.status !== 'paid') return false;
+      if (financeMonthFilter !== 'all' && d.month !== financeMonthFilter) return false;
+
+      if (rawQ) {
+        const student = students.find((s) => s.id === d.studentId);
+        const nameMatch = student ? normalizeArabicText(student.fullName).includes(qNorm) : false;
+        const phoneMatch = student?.guardianPhone ? student.guardianPhone.includes(rawQ) : false;
+        if (!nameMatch && !phoneMatch) return false;
+      }
+      return true;
+    });
+  }, [dues, students, selectedBranchId, financeStatusFilter, financeMonthFilter, reportSearchQuery]);
+
+  const financeTotals = useMemo(() => {
+    const totalAmount = filteredDues.reduce((sum, d) => sum + (d.amount || 0), 0);
+    const totalPaid = filteredDues.reduce((sum, d) => sum + (d.paidAmount || 0), 0);
+    const totalRemaining = Math.max(0, totalAmount - totalPaid);
+    return { totalAmount, totalPaid, totalRemaining };
+  }, [filteredDues]);
+
+  // بيانات دوام المعلمين بعد الفلترة
+  const filteredTeachers = useMemo(() => {
+    const qNorm = normalizeArabicText(reportSearchQuery);
+    const rawQ = reportSearchQuery.trim();
+    return teachers.filter((t) => {
+      if (selectedBranchId !== 'all' && t.branchId !== selectedBranchId) return false;
+      if (rawQ) {
+        const nameMatch = normalizeArabicText(t.fullName).includes(qNorm);
+        const phoneMatch = (t.phone || '').includes(rawQ);
+        if (!nameMatch && !phoneMatch) return false;
+      }
+      return true;
+    });
+  }, [teachers, selectedBranchId, reportSearchQuery]);
+
+  const currentMonthYearArabic = new Date().toLocaleDateString('ar-EG', {
+    month: 'long',
+    year: 'numeric'
+  });
+
   const handlePrint = () => {
     window.print();
   };
+
+  const showTableFilterBar = ['gatekeeper', 'students', 'finance', 'teachers'].includes(activeReportType);
 
   return (
     <div className="space-y-6">
@@ -135,13 +506,13 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ onOpenGateReport }) =>
         }
       `}</style>
       
-      {/* Top Banner (hidden in print) */}
+      {/* Top Control Panel (hidden in print) */}
       <div className="no-print bg-[#FFFFFF] p-5 rounded-2xl border border-[#E8DCCF] shadow-2xs space-y-4">
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border-b border-[#E8DCCF] pb-4">
           <div>
             <h2 className="text-base font-bold text-[#4A2F18]">الدفاتر الميدانية والوثائق الحضورية والتقارير الإدارية</h2>
             <p className="text-xs text-[#8C6D53]">
-              طباعة خطابات استدعاء أولياء الأمور، كشوف الحلقات الورقية، وكشوفات الممنوعين من الدخول مع إمكانية التعديل التام المباشر على أي نص قبل الطباعة
+              طباعة خطابات استدعاء أولياء الأمور، كشوف الحلقات الورقية، وكشوفات المتابعة مع إمكانية البحث والتخصيص والتعديل المباشر قبل الطباعة
             </p>
           </div>
 
@@ -156,7 +527,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ onOpenGateReport }) =>
               }`}
             >
               <PenTool className="w-3.5 h-3.5" />
-              <span>{isEditable ? 'التعديل المباشر: مُفعل (انقر لتعديل أي نص)' : 'تفعيل التعديل المباشر'}</span>
+              <span>{isEditable ? 'التعديل الحر على الورقة: مُفعل' : 'تفعيل التعديل الحر'}</span>
             </button>
 
             <button
@@ -187,7 +558,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ onOpenGateReport }) =>
                 return (
                   <button
                     key={type.id}
-                    onClick={() => setActiveReportType(type.id)}
+                    onClick={() => handleSelectReportType(type.id)}
                     className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl font-bold transition cursor-pointer ${
                       isActive
                         ? 'bg-[#4A2F18] text-white shadow-2xs'
@@ -221,7 +592,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ onOpenGateReport }) =>
                 return (
                   <button
                     key={type.id}
-                    onClick={() => setActiveReportType(type.id)}
+                    onClick={() => handleSelectReportType(type.id)}
                     className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-bold transition cursor-pointer text-[11px] ${
                       isActive
                         ? 'bg-[#4A2F18] text-white shadow-2xs'
@@ -238,21 +609,19 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ onOpenGateReport }) =>
             </div>
           </div>
 
-          {/* Student Picker for Guardian Summons */}
+          {/* Searchable Student Picker for Guardian Summons */}
           {activeReportType === 'guardian_summons' && (
-            <div className="p-3 bg-[#F6EEE4] rounded-xl border border-[#E8DCCF] flex flex-wrap items-center gap-3 text-xs">
-              <span className="font-bold text-[#4A2F18]">تخصيص المستند لطالب محدد:</span>
-              <select
+            <div className="p-3.5 bg-[#F6EEE4] rounded-xl border border-[#E8DCCF] flex flex-col sm:flex-row sm:items-center gap-3 text-xs">
+              <span className="font-extrabold text-[#4A2F18] shrink-0">تخصيص المستند لطالب محدد:</span>
+              <SearchableDropdown
+                options={studentSearchOptions}
                 value={selectedStudentForDoc}
-                onChange={(e) => setSelectedStudentForDoc(e.target.value)}
-                className="px-3 py-1.5 rounded-lg border border-[#E8DCCF] bg-white font-bold text-[#4A2F18] cursor-pointer"
-              >
-                {branchStudents.map(s => (
-                  <option key={s.id} value={s.id}>
-                    {s.fullName} ({s.grade} — {groups.find(g => g.id === s.tahfeezGroupId)?.name || 'حلقة عامة'})
-                  </option>
-                ))}
-              </select>
+                onChange={setSelectedStudentForDoc}
+                placeholder="ابحث واختر الطالب..."
+                searchPlaceholder="اكتب اسم الطالب، رقم ولي الأمر، أو اسم الحلقة..."
+                emptyMessage="لا يوجد طالب مطابق في هذا الفرع"
+                className="flex-1 max-w-xl"
+              />
             </div>
           )}
 
@@ -293,10 +662,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ onOpenGateReport }) =>
                   <input
                     type="text"
                     value={summonsDeadline}
-                    onChange={(e) => {
-                      setSummonsDeadline(e.target.value);
-                      setSummonsBody(prev => prev.replace(/\(خلال.*?\)/, `(${e.target.value})`));
-                    }}
+                    onChange={(e) => handleDeadlineChange(e.target.value)}
                     placeholder="خلال 48 ساعة"
                     className="w-full px-2.5 py-1.5 rounded-lg border border-[#E8DCCF] bg-white font-bold text-[#4A2F18]"
                   />
@@ -307,10 +673,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ onOpenGateReport }) =>
                   <input
                     type="text"
                     value={summonsOfficer}
-                    onChange={(e) => {
-                      setSummonsOfficer(e.target.value);
-                      setSummonsBody(prev => prev.replace(/لمقابلة .*? في موعد/, `لمقابلة ${e.target.value} في موعد`));
-                    }}
+                    onChange={(e) => handleOfficerChange(e.target.value)}
                     placeholder="المشرف العام / مدير المدرسة"
                     className="w-full px-2.5 py-1.5 rounded-lg border border-[#E8DCCF] bg-white font-bold text-[#4A2F18]"
                   />
@@ -329,21 +692,122 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ onOpenGateReport }) =>
             </div>
           )}
 
-          {/* Selection for Paper Roll */}
+          {/* Searchable Group Picker for Paper Roll */}
           {activeReportType === 'paper_roll' && (
-            <div className="p-3 bg-[#F6EEE4] rounded-xl border border-[#E8DCCF] flex flex-wrap items-center gap-3 text-xs">
-              <span className="font-bold text-[#4A2F18]">اختيار الحلقة لطباعة كشف التحضير الورقي:</span>
-              <select
+            <div className="p-3.5 bg-[#F6EEE4] rounded-xl border border-[#E8DCCF] flex flex-col sm:flex-row sm:items-center gap-3 text-xs">
+              <span className="font-extrabold text-[#4A2F18] shrink-0">اختيار الحلقة لطباعة كشف التحضير الورقي:</span>
+              <SearchableDropdown
+                options={groupSearchOptions}
                 value={selectedGroupForRoll}
-                onChange={(e) => setSelectedGroupForRoll(e.target.value)}
-                className="px-3 py-1.5 rounded-lg border border-[#E8DCCF] bg-white font-bold text-[#4A2F18] cursor-pointer"
-              >
-                {groups.map(g => (
-                  <option key={g.id} value={g.id}>
-                    {g.name} — {teachers.find(t => t.id === g.teacherId)?.fullName || 'المحفظ'} ({branches.find(b => b.id === g.branchId)?.name})
-                  </option>
-                ))}
-              </select>
+                onChange={setSelectedGroupForRoll}
+                placeholder="ابحث واختر الحلقة..."
+                searchPlaceholder="اكتب اسم الحلقة أو اسم الشيخ المحفظ..."
+                emptyMessage="لا توجد حلقات مطابقة"
+                className="flex-1 max-w-xl"
+              />
+            </div>
+          )}
+
+          {/* Dynamic Filter Bar for Administrative Tables */}
+          {showTableFilterBar && (
+            <div className="p-3.5 bg-[#FBF8F5] rounded-xl border border-[#E8DCCF] grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+              <div className="relative">
+                <Search className="w-4 h-4 absolute right-3 top-2 text-[#8C6D53]" />
+                <input
+                  type="text"
+                  placeholder={activeReportType === 'teachers' ? 'بحث باسم المعلم أو الهاتف...' : 'بحث باسم الطالب أو هاتف ولي الأمر...'}
+                  value={reportSearchQuery}
+                  onChange={(e) => setReportSearchQuery(e.target.value)}
+                  className="w-full pl-3 pr-9 py-1.5 rounded-lg border border-[#E8DCCF] bg-white text-[#4A2F18] focus:outline-hidden focus:border-[#4A2F18]"
+                />
+              </div>
+
+              {(activeReportType === 'gatekeeper' || activeReportType === 'students') && (
+                <div>
+                  <select
+                    value={reportGroupFilter}
+                    onChange={(e) => setReportGroupFilter(e.target.value)}
+                    className="w-full py-1.5 px-2.5 rounded-lg border border-[#E8DCCF] bg-white text-[#4A2F18] font-medium"
+                  >
+                    <option value="all">جميع الحلقات</option>
+                    {branchGroups.map((g) => (
+                      <option key={g.id} value={g.id}>{g.name}</option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              {activeReportType === 'students' && (
+                <div>
+                  <select
+                    value={studentStatusFilter}
+                    onChange={(e) => setStudentStatusFilter(e.target.value)}
+                    className="w-full py-1.5 px-2.5 rounded-lg border border-[#E8DCCF] bg-white text-[#4A2F18] font-bold"
+                  >
+                    <option value="active">الطلاب المنتظمون فقط</option>
+                    <option value="dropped">الطلاب المنقطعون</option>
+                    <option value="suspended">المفصولون مؤقتاً</option>
+                    <option value="all">جميع حالات القيد</option>
+                  </select>
+                </div>
+              )}
+
+              {activeReportType === 'finance' && (
+                <>
+                  <div>
+                    <select
+                      value={financeStatusFilter}
+                      onChange={(e) => setFinanceStatusFilter(e.target.value)}
+                      className="w-full py-1.5 px-2.5 rounded-lg border border-[#E8DCCF] bg-white text-[#4A2F18] font-bold"
+                    >
+                      <option value="unpaid">المتأخرات وغير المسدد فقط</option>
+                      <option value="paid">المسدد بالكامل فقط</option>
+                      <option value="all">جميع الاستحقاقات</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <select
+                      value={financeMonthFilter}
+                      onChange={(e) => setFinanceMonthFilter(e.target.value)}
+                      className="w-full py-1.5 px-2.5 rounded-lg border border-[#E8DCCF] bg-white text-[#4A2F18] font-medium tabular-nums"
+                    >
+                      <option value="all">جميع الأشهر</option>
+                      {availableFinanceMonths.map((m) => (
+                        <option key={m} value={m}>{m}</option>
+                      ))}
+                    </select>
+                  </div>
+                </>
+              )}
+
+              {activeReportType === 'teachers' && (
+                <div className="flex items-center gap-2">
+                  <span className="text-[11px] font-bold text-[#8C6D53] shrink-0">تاريخ الدوام:</span>
+                  <input
+                    type="date"
+                    value={teacherDateFilter}
+                    onChange={(e) => setTeacherDateFilter(e.target.value)}
+                    className="w-full py-1.5 px-2.5 rounded-lg border border-[#E8DCCF] bg-white text-[#4A2F18] font-bold tabular-nums"
+                  />
+                </div>
+              )}
+
+              {(reportSearchQuery || reportGroupFilter !== 'all') && (
+                <div className="sm:col-span-3 flex justify-end">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setReportSearchQuery('');
+                      setReportGroupFilter('all');
+                    }}
+                    className="text-[11px] font-bold text-[#8C6D53] hover:text-[#4A2F18] flex items-center gap-1 cursor-pointer"
+                  >
+                    <RotateCcw className="w-3 h-3" />
+                    <span>مسح البحث والفلترة</span>
+                  </button>
+                </div>
+              )}
             </div>
           )}
 
@@ -364,7 +828,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ onOpenGateReport }) =>
           <div className="no-print mb-4 p-3 bg-amber-50 border border-amber-300 rounded-xl text-xs font-bold text-amber-900 flex items-center justify-between">
             <span className="flex items-center gap-2">
               <PenTool className="w-4 h-4 text-amber-700" />
-              <span>وضع التحرير المباشر نَشط: انقر مباشرة فوق أي عنوان، نص، أو خلية جدول لتعديلها بحرية تامة قبل الطباعة.</span>
+              <span>وضع التحرير الحر نَشط: يمكنك النقر مباشرة فوق أي عنوان أو نص أو خلية جدول لتعديلها قبل الطباعة.</span>
             </span>
           </div>
         )}
@@ -396,24 +860,24 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ onOpenGateReport }) =>
           </div>
         </div>
 
-        {/* DOCUMENT 3: CLASSROOM PAPER ATTENDANCE ROLL SHEET */}
+        {/* DOCUMENT: CLASSROOM PAPER ATTENDANCE ROLL SHEET */}
         {activeReportType === 'paper_roll' && (
           <div className="space-y-4">
             <div className="text-center border-b-2 border-black pb-2">
               <h2 className="text-base font-black text-black">دفتر كشف حضور وغياب الحلقة الورقي (للتعليق بالحلقة)</h2>
               <p className="text-xs text-gray-800 mt-0.5">
-                الحلقة: <strong>{activeRollGroup?.name || 'غير المحددة'}</strong> • المحفظ: <strong>{activeRollTeacher?.fullName || 'الشيخ'}</strong> • الفرع: <strong>{branches.find(b => b.id === activeRollGroup?.branchId)?.name || 'الفرع الرئيسي'}</strong>
+                الحلقة: <strong>{activeRollGroup?.name || 'غير المحددة'}</strong> • المحفظ: <strong>{activeRollTeacher?.fullName || 'الشيخ'}</strong> • الفرع: <strong>{branches.find(b => b.id === activeRollGroup?.branchId)?.name || currentBranchName}</strong>
               </p>
             </div>
 
             <div className="flex items-center justify-between text-[11px] font-bold text-gray-800">
               <span>مواعيد الحلقة: {activeRollGroup?.days ? activeRollGroup.days.join('، ') : 'السبت، الاثنين، الأربعاء'} ({activeRollGroup?.startTime || '15:30'} – {activeRollGroup?.endTime || '17:30'})</span>
-              <span>شهر: أكتوبر 2026 م • عدد الطلاب: {activeRollStudents.length}</span>
+              <span>شهر: {currentMonthYearArabic} • عدد الطلاب المنتظمين: {activeRollStudents.length}</span>
             </div>
 
             {activeRollStudents.length === 0 ? (
               <div className="p-8 text-center text-xs font-bold text-gray-600 border border-black rounded">
-                لا يوجد طلاب مقيدون في هذه الحلقة حالياً لطباعة الكشف.
+                لا يوجد طلاب منتظمون مقيدون في هذه الحلقة حالياً لطباعة الكشف.
               </div>
             ) : (
               <table className="w-full text-right border-collapse text-[10px] border border-black">
@@ -466,9 +930,9 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ onOpenGateReport }) =>
             </div>
 
             <div className="p-4 border border-black rounded-lg space-y-3 text-xs leading-relaxed">
-              <div className="flex justify-between font-bold border-b border-gray-300 pb-2">
+              <div className="flex flex-wrap justify-between gap-2 font-bold border-b border-gray-300 pb-2">
                 <span>إلى ولي أمر الطالب: <strong>{targetStudent.fullName}</strong></span>
-                <span>الصف: <strong>{targetStudent.grade}</strong> • الفرع: <strong>{currentBranchName}</strong></span>
+                <span>الصف: <strong>{targetStudent.grade}</strong> • الحلقة: <strong>{groups.find(g => g.id === targetStudent.tahfeezGroupId)?.name || '—'}</strong></span>
               </div>
 
               <div className="whitespace-pre-line leading-relaxed text-xs text-[#2C1810]">
@@ -487,14 +951,14 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ onOpenGateReport }) =>
               </div>
               <p className="text-[11px] text-gray-800">{summonsTearoffText}</p>
               <div className="flex justify-between items-end pt-3 font-bold">
-                <span>رقم هاتف ولي الأمر: {targetStudent.guardianPhone || '.......................................'}</span>
+                <span>رقم هاتف ولي الأمر: <span className="tabular-nums dir-ltr inline-block">{targetStudent.guardianPhone || '.......................................'}</span></span>
                 <span>توقيع ولي الأمر: .......................................</span>
               </div>
             </div>
           </div>
         )}
 
-        {/* DOCUMENT 7: GATEKEEPER BANNED STUDENTS */}
+        {/* DOCUMENT: GATEKEEPER BANNED STUDENTS */}
         {activeReportType === 'gatekeeper' && (
           <div className="space-y-4">
             <div className="bg-red-50 border-2 border-red-300 rounded-xl p-4 flex items-center justify-between text-red-900">
@@ -508,7 +972,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ onOpenGateReport }) =>
                 </div>
               </div>
               <div className="text-center font-black text-xl tabular-nums bg-white px-4 py-2 rounded-lg border border-red-300">
-                {bannedStudents.length} ممنوع
+                {filteredBannedStudents.length} ممنوع
               </div>
             </div>
 
@@ -523,14 +987,14 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ onOpenGateReport }) =>
                 </tr>
               </thead>
               <tbody className="divide-y divide-black">
-                {bannedStudents.length === 0 ? (
+                {filteredBannedStudents.length === 0 ? (
                   <tr>
                     <td colSpan={5} className="py-8 text-center text-emerald-800 font-bold">
-                      لا يوجد أي طالب ممنوع من الدخول اليوم. كافة الطلاب ملتزمون ومسددون.
+                      لا يوجد أي طالب ممنوع من الدخول ضمن نطاق البحث الحالي.
                     </td>
                   </tr>
                 ) : (
-                  bannedStudents.map((student, idx) => {
+                  filteredBannedStudents.map((student, idx) => {
                     const ban = checkStudentBan ? checkStudentBan(student.id) : { details: '' };
                     return (
                       <tr key={student.id} className="hover:bg-red-50/40">
@@ -548,11 +1012,11 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ onOpenGateReport }) =>
           </div>
         )}
 
-        {/* DOCUMENT 8: STUDENTS GENERAL LIST */}
+        {/* DOCUMENT: STUDENTS GENERAL LIST */}
         {activeReportType === 'students' && (
           <div className="space-y-4">
             <h3 className="text-sm font-bold text-black border-b border-black pb-2">
-              سجل قيد الطلاب المعتمد — إجمالي المقيدين ({branchStudents.length} طالب)
+              سجل قيد الطلاب المعتمد — عدد السجلات المعروضة ({filteredGeneralStudents.length} طالب)
             </h3>
             <table className="w-full text-right border-collapse text-xs border border-black">
               <thead>
@@ -567,30 +1031,50 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ onOpenGateReport }) =>
                 </tr>
               </thead>
               <tbody className="divide-y divide-black">
-                {branchStudents.map((s, idx) => (
-                  <tr key={s.id}>
-                    <td className="py-2 px-3 border-l border-black text-center font-bold tabular-nums">{idx + 1}</td>
-                    <td className="py-2 px-4 border-l border-black font-bold text-black">{s.fullName}</td>
-                    <td className="py-2 px-3 border-l border-black">{s.grade}</td>
-                    <td className="py-2 px-3 border-l border-black tabular-nums dir-ltr text-right">{s.guardianPhone}</td>
-                    <td className="py-2 px-3 border-l border-black">{groups.find(g => g.id === s.tahfeezGroupId)?.name || '—'}</td>
-                    <td className="py-2 px-3 border-l border-black">{groups.find(g => g.id === s.tarbawiGroupId)?.name || '—'}</td>
-                    <td className="py-2 px-3 tabular-nums font-bold">
-                      {s.status === 'active' ? `منتظم (${getStudentAbsenceCountThisMonth ? getStudentAbsenceCountThisMonth(s.id) : 0} غياب)` : s.status === 'dropped' ? `منقطع (${s.droppedReason || ''})` : s.status}
+                {filteredGeneralStudents.length === 0 ? (
+                  <tr>
+                    <td colSpan={7} className="py-8 text-center text-gray-600 font-bold">
+                      لا توجد سجلات طلاب مطابقة لخيارات الفلترة الحالية.
                     </td>
                   </tr>
-                ))}
+                ) : (
+                  filteredGeneralStudents.map((s, idx) => (
+                    <tr key={s.id}>
+                      <td className="py-2 px-3 border-l border-black text-center font-bold tabular-nums">{idx + 1}</td>
+                      <td className="py-2 px-4 border-l border-black font-bold text-black">{s.fullName}</td>
+                      <td className="py-2 px-3 border-l border-black">{s.grade}</td>
+                      <td className="py-2 px-3 border-l border-black tabular-nums dir-ltr text-right">{s.guardianPhone}</td>
+                      <td className="py-2 px-3 border-l border-black">{groups.find(g => g.id === s.tahfeezGroupId)?.name || '—'}</td>
+                      <td className="py-2 px-3 border-l border-black">{groups.find(g => g.id === s.tarbawiGroupId)?.name || '—'}</td>
+                      <td className="py-2 px-3 tabular-nums font-bold">
+                        {s.status === 'active'
+                          ? `منتظم (${getStudentAbsenceCountThisMonth ? getStudentAbsenceCountThisMonth(s.id) : 0} غياب)`
+                          : s.status === 'dropped'
+                          ? `منقطع (${s.droppedReason || 'بدون سبب'})`
+                          : 'مفصول مؤقتاً'}
+                      </td>
+                    </tr>
+                  ))
+                )}
               </tbody>
             </table>
           </div>
         )}
 
-        {/* DOCUMENT 9: FINANCIAL DUES */}
+        {/* DOCUMENT: FINANCIAL DUES */}
         {activeReportType === 'finance' && (
           <div className="space-y-4">
-            <h3 className="text-sm font-bold text-black border-b border-black pb-2">
-              تقرير الاستحقاقات المالية والتحصيل ومتأخرات الطلاب
-            </h3>
+            <div className="flex items-center justify-between border-b border-black pb-2">
+              <h3 className="text-sm font-bold text-black">
+                تقرير الاستحقاقات المالية والتحصيل ومتأخرات الطلاب ({filteredDues.length} بند)
+              </h3>
+              <div className="flex items-center gap-3 text-[11px] font-bold tabular-nums">
+                <span>المستحق: {financeTotals.totalAmount.toLocaleString()} ج</span>
+                <span className="text-emerald-800">المحصل: {financeTotals.totalPaid.toLocaleString()} ج</span>
+                <span className="text-red-700">المتبقي: {financeTotals.totalRemaining.toLocaleString()} ج</span>
+              </div>
+            </div>
+
             <table className="w-full text-right border-collapse text-xs border border-black">
               <thead>
                 <tr className="bg-gray-100 text-black font-bold border-b border-black">
@@ -604,27 +1088,46 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ onOpenGateReport }) =>
                 </tr>
               </thead>
               <tbody className="divide-y divide-black">
-                {dues.map((d, idx) => {
-                  const student = students.find(s => s.id === d.studentId);
-                  const rem = d.amount - d.paidAmount;
-                  return (
-                    <tr key={d.id}>
-                      <td className="py-2 px-3 border-l border-black text-center font-bold tabular-nums">{idx + 1}</td>
-                      <td className="py-2 px-4 border-l border-black font-bold text-black">{student?.fullName}</td>
-                      <td className="py-2 px-3 border-l border-black">{d.month} ({d.kind === 'fine' ? 'غرامة' : 'اشتراك'})</td>
-                      <td className="py-2 px-3 border-l border-black tabular-nums font-bold">{d.amount} ج</td>
-                      <td className="py-2 px-3 border-l border-black tabular-nums text-emerald-800 font-bold">{d.paidAmount} ج</td>
-                      <td className="py-2 px-3 border-l border-black tabular-nums text-red-700 font-black">{rem} ج</td>
-                      <td className="py-2 px-3 font-bold">{d.status === 'paid' ? 'مسدد' : 'متأخر'}</td>
-                    </tr>
-                  );
-                })}
+                {filteredDues.length === 0 ? (
+                  <tr>
+                    <td colSpan={7} className="py-8 text-center text-gray-600 font-bold">
+                      لا توجد استحقاقات مالية مطابقة لخيارات الفلترة الحالية.
+                    </td>
+                  </tr>
+                ) : (
+                  filteredDues.map((d, idx) => {
+                    const student = students.find(s => s.id === d.studentId);
+                    const rem = Math.max(0, d.amount - d.paidAmount);
+                    return (
+                      <tr key={d.id}>
+                        <td className="py-2 px-3 border-l border-black text-center font-bold tabular-nums">{idx + 1}</td>
+                        <td className="py-2 px-4 border-l border-black font-bold text-black">{student?.fullName || 'طالب'}</td>
+                        <td className="py-2 px-3 border-l border-black">{d.month} ({d.kind === 'fine' ? 'غرامة' : 'اشتراك'})</td>
+                        <td className="py-2 px-3 border-l border-black tabular-nums font-bold">{d.amount} ج</td>
+                        <td className="py-2 px-3 border-l border-black tabular-nums text-emerald-800 font-bold">{d.paidAmount} ج</td>
+                        <td className="py-2 px-3 border-l border-black tabular-nums text-red-700 font-black">{rem} ج</td>
+                        <td className="py-2 px-3 font-bold">{d.status === 'paid' ? 'مسدد' : 'متأخر'}</td>
+                      </tr>
+                    );
+                  })
+                )}
               </tbody>
+              {filteredDues.length > 0 && (
+                <tfoot>
+                  <tr className="bg-gray-100 font-black border-t-2 border-black">
+                    <td colSpan={3} className="py-2.5 px-4 border-l border-black text-left">الإجمالي الكلي:</td>
+                    <td className="py-2.5 px-3 border-l border-black tabular-nums">{financeTotals.totalAmount.toLocaleString()} ج</td>
+                    <td className="py-2.5 px-3 border-l border-black tabular-nums text-emerald-800">{financeTotals.totalPaid.toLocaleString()} ج</td>
+                    <td className="py-2.5 px-3 border-l border-black tabular-nums text-red-700">{financeTotals.totalRemaining.toLocaleString()} ج</td>
+                    <td className="py-2.5 px-3">—</td>
+                  </tr>
+                </tfoot>
+              )}
             </table>
           </div>
         )}
 
-        {/* DOCUMENT 10: BRANCH COMPARISON */}
+        {/* DOCUMENT: BRANCH COMPARISON */}
         {activeReportType === 'branch_comparison' && (
           <div className="space-y-4">
             <h3 className="text-sm font-bold text-black border-b border-black pb-2">
@@ -636,7 +1139,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ onOpenGateReport }) =>
                   <th className="py-2.5 px-3 border-l border-black text-center w-10">م</th>
                   <th className="py-2.5 px-4 border-l border-black">اسم الفرع</th>
                   <th className="py-2.5 px-3 border-l border-black">المدينة والمسؤول</th>
-                  <th className="py-2.5 px-3 border-l border-black text-center">الطلاب</th>
+                  <th className="py-2.5 px-3 border-l border-black text-center">الطلاب المنتظمون</th>
                   <th className="py-2.5 px-3 border-l border-black text-center">المعلمون</th>
                   <th className="py-2.5 px-3 border-l border-black text-center">السعة والإشغال</th>
                   <th className="py-2.5 px-3 border-l border-black">المحصل المالي</th>
@@ -646,7 +1149,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ onOpenGateReport }) =>
               </thead>
               <tbody className="divide-y divide-black">
                 {branches.map((b, idx) => {
-                  const bStudents = students.filter(s => s.branchId === b.id);
+                  const bStudents = students.filter(s => s.branchId === b.id && s.status === 'active');
                   const bTeachers = teachers.filter(t => t.branchId === b.id);
                   const bDues = dues.filter(d => d.branchId === b.id);
                   const bCollected = bDues.reduce((sum, d) => sum + d.paidAmount, 0);
@@ -674,11 +1177,11 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ onOpenGateReport }) =>
           </div>
         )}
 
-        {/* DOCUMENT 11: TEACHERS ATTENDANCE ROLL */}
+        {/* DOCUMENT: TEACHERS ATTENDANCE ROLL */}
         {activeReportType === 'teachers' && (
           <div className="space-y-4">
             <h3 className="text-sm font-bold text-black border-b border-black pb-2">
-              كشف حضور وانصراف المعلمين والمحفظين وساعات العمل المعتمدة
+              كشف حضور وانصراف المعلمين والمحفظين — بتاريخ ({teacherDateFilter})
             </h3>
             <table className="w-full text-right border-collapse text-xs border border-black">
               <thead>
@@ -693,22 +1196,36 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ onOpenGateReport }) =>
                 </tr>
               </thead>
               <tbody className="divide-y divide-black">
-                {teachers.filter(t => selectedBranchId === 'all' || t.branchId === selectedBranchId).map((t, idx) => {
-                  const att = teacherAttendance.find(a => a.teacherId === t.id);
-                  return (
-                    <tr key={t.id}>
-                      <td className="py-2.5 px-3 border-l border-black text-center font-bold tabular-nums">{idx + 1}</td>
-                      <td className="py-2.5 px-4 border-l border-black font-bold">{t.fullName}</td>
-                      <td className="py-2.5 px-3 border-l border-black tabular-nums dir-ltr text-right">{t.phone}</td>
-                      <td className="py-2.5 px-3 border-l border-black text-center font-bold">
-                        {att?.status === 'present' ? 'حاضر' : att?.status === 'excused' ? 'معذور' : 'حاضر'}
-                      </td>
-                      <td className="py-2.5 px-3 border-l border-black text-center tabular-nums">{att?.checkIn || '15:30'}</td>
-                      <td className="py-2.5 px-3 border-l border-black text-center tabular-nums">{att?.checkOut || '18:00'}</td>
-                      <td className="py-2.5 px-4 text-gray-700">{att?.excuseReason || 'دوام منتظم'}</td>
-                    </tr>
-                  );
-                })}
+                {filteredTeachers.length === 0 ? (
+                  <tr>
+                    <td colSpan={7} className="py-8 text-center text-gray-600 font-bold">
+                      لا يوجد معلمون مطابقون لخيارات البحث الحالية.
+                    </td>
+                  </tr>
+                ) : (
+                  filteredTeachers.map((t, idx) => {
+                    const att = teacherAttendance.find(
+                      a => a.teacherId === t.id && (!a.date || a.date === teacherDateFilter)
+                    );
+                    return (
+                      <tr key={t.id}>
+                        <td className="py-2.5 px-3 border-l border-black text-center font-bold tabular-nums">{idx + 1}</td>
+                        <td className="py-2.5 px-4 border-l border-black font-bold">{t.fullName}</td>
+                        <td className="py-2.5 px-3 border-l border-black tabular-nums dir-ltr text-right">{t.phone}</td>
+                        <td className="py-2.5 px-3 border-l border-black text-center font-bold">
+                          {att?.status === 'absent'
+                            ? 'غائب'
+                            : att?.status === 'excused'
+                            ? 'معذور'
+                            : 'حاضر'}
+                        </td>
+                        <td className="py-2.5 px-3 border-l border-black text-center tabular-nums">{att?.checkIn || '15:30'}</td>
+                        <td className="py-2.5 px-3 border-l border-black text-center tabular-nums">{att?.checkOut || '18:00'}</td>
+                        <td className="py-2.5 px-4 text-gray-700">{att?.excuseReason || 'دوام منتظم'}</td>
+                      </tr>
+                    );
+                  })
+                )}
               </tbody>
             </table>
           </div>
