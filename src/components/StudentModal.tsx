@@ -119,18 +119,18 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
-      <div className="bg-[#FFFFFF] w-full max-w-3xl rounded-2xl border border-[#E8DCCF] shadow-2xl overflow-hidden my-6">
+    <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-y-auto">
+      <div className="bg-[#FFFFFF] w-full max-w-3xl rounded-t-2xl sm:rounded-2xl border border-[#E8DCCF] shadow-2xl overflow-hidden my-0 sm:my-6 max-h-[92vh] sm:max-h-[90vh] flex flex-col">
         
         {/* Header */}
-        <div className="bg-[#4A2F18] p-5 text-white flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="bg-[#4A2F18] p-4 sm:p-5 text-white flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4 shrink-0">
           <div className="flex items-center gap-3">
-            <div className="w-12 h-12 rounded-full bg-[#B9895B]/30 border border-[#D8C3AE] flex items-center justify-center font-bold text-lg text-white shrink-0">
+            <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-full bg-[#B9895B]/30 border border-[#D8C3AE] flex items-center justify-center font-bold text-lg text-white shrink-0">
               {student.fullName.slice(0, 1)}
             </div>
-            <div>
+            <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
-                <h3 className="text-base font-black">{student.fullName}</h3>
+                <h3 className="text-sm sm:text-base font-black truncate">{student.fullName}</h3>
                 {banInfo.isBanned && (
                   <span className="flex items-center gap-1 bg-red-600 text-white text-[10px] font-bold px-2 py-0.5 rounded-full">
                     <ShieldAlert className="w-3 h-3" />
@@ -138,13 +138,13 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                   </span>
                 )}
               </div>
-              <p className="text-xs text-[#D8C3AE] mt-0.5">
+              <p className="text-[11px] sm:text-xs text-[#D8C3AE] mt-0.5">
                 {student.grade} • فرع: {branchName} • تاريخ الالتحاق: {student.joinDate}
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center justify-between sm:justify-end gap-2 shrink-0 pt-2 sm:pt-0 border-t sm:border-t-0 border-white/10">
             <button
               type="button"
               onClick={() => onPrintAdmissionSlip(student)}
@@ -156,7 +156,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
             <button
               type="button"
               onClick={onClose}
-              className="text-white hover:text-red-200 text-lg font-bold px-2 cursor-pointer"
+              className="text-white hover:text-red-200 text-lg font-bold px-2.5 py-1 rounded-lg bg-white/10 sm:bg-transparent cursor-pointer"
             >
               ✕
             </button>
@@ -164,7 +164,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
         </div>
 
         {banInfo.isBanned && (
-          <div className="bg-red-50 p-3.5 border-b border-red-200 flex items-center gap-3 text-red-900 text-xs">
+          <div className="bg-red-50 p-3 sm:p-3.5 border-b border-red-200 flex items-center gap-3 text-red-900 text-xs shrink-0">
             <ShieldAlert className="w-5 h-5 text-red-600 shrink-0" />
             <div>
               <span className="font-bold">أسباب المنع من دخول الحلقات والمدرسة:</span>
@@ -174,7 +174,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
         )}
 
         {/* Tab Navigation */}
-        <div className="flex items-center gap-1 bg-[#F6EEE4] p-1.5 border-b border-[#E8DCCF] overflow-x-auto text-xs">
+        <div className="flex items-center gap-1 bg-[#F6EEE4] p-1.5 border-b border-[#E8DCCF] overflow-x-auto text-xs shrink-0">
           {[
             { id: 'info', label: 'البيانات والمجموعات', icon: User },
             { id: 'attendance', label: `الحضور والغياب (${absenceCount}/16)`, icon: Calendar },
@@ -202,7 +202,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
         </div>
 
         {/* Tab Contents */}
-        <div className="p-6 max-h-[60vh] overflow-y-auto text-xs space-y-4">
+        <div className="p-4 sm:p-6 flex-1 overflow-y-auto text-xs space-y-4">
           
           {/* Info Tab */}
           {activeTab === 'info' && (
