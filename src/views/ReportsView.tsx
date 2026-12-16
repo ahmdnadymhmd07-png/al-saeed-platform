@@ -1,5 +1,6 @@
 import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
+import { Student } from '../types';
 import { 
   FileText, 
   Printer, 
@@ -21,6 +22,8 @@ import {
 
 interface ReportsViewProps {
   onOpenGateReport?: () => void;
+  onSelectStudent?: (student: Student) => void;
+  initialStudentId?: string;
 }
 
 const normalizeArabicText = (text: string): string =>
@@ -191,7 +194,10 @@ const SearchableDropdown: React.FC<SearchableDropdownProps> = ({
   );
 };
 
-export const ReportsView: React.FC<ReportsViewProps> = () => {
+export const ReportsView: React.FC<ReportsViewProps> = ({ 
+  onSelectStudent,
+  initialStudentId
+}) => {
   const { 
     students = [], 
     teachers = [], 
@@ -205,15 +211,19 @@ export const ReportsView: React.FC<ReportsViewProps> = () => {
     getStudentAbsenceCountThisMonth 
   } = useApp();
 
-  // نوع المستند أو التقرير النشط
   const [activeReportType, setActiveReportType] = useState<string>('guardian_summons');
-  const [selectedStudentForDoc, setSelectedStudentForDoc] = useState<string>(students[0]?.id || '');
+  const [selectedStudentForDoc, setSelectedStudentForDoc] = useState<string>(initialStudentId || students[0]?.id || '');
   const [selectedGroupForRoll, setSelectedGroupForRoll] = useState<string>(groups[0]?.id || '');
 
-  // وضع التعديل المباشر على الورقة
+  useEffect(() => {
+    if (initialStudentId) {
+      setActiveReportType('guardian_summons');
+      setSelectedStudentForDoc(initialStudentId);
+    }
+  }, [initialStudentId]);
+
   const [isEditable, setIsEditable] = useState<boolean>(true);
 
-  // فلاتر البحث والتصفية للتقارير والكشوف
   const [reportSearchQuery, setReportSearchQuery] = useState<string>('');
   const [reportGroupFilter, setReportGroupFilter] = useState<string>('all');
   const [studentStatusFilter, setStudentStatusFilter] = useState<string>('active');
@@ -221,7 +231,6 @@ export const ReportsView: React.FC<ReportsViewProps> = () => {
   const [financeMonthFilter, setFinanceMonthFilter] = useState<string>('all');
   const [teacherDateFilter, setTeacherDateFilter] = useState<string>(new Date().toISOString().slice(0, 10));
 
-  // حالات تخصيص خطاب استدعاء ولي الأمر
   const [summonsTitle, setSummonsTitle] = useState<string>('خطاب استدعاء ولي أمر رسمي (شؤون الانضباط)');
   const [summonsSubtitle, setSummonsSubtitle] = useState<string>('يُسلّم باليد للطالب لتبليغ ولي الأمر بالحضور لمقر إدارة المدرسة');
   const [summonsReasonKind, setSummonsReasonKind] = useState<string>('تكرار الغياب');
@@ -237,7 +246,6 @@ export const ReportsView: React.FC<ReportsViewProps> = () => {
     'أقر أنا ولي أمر الطالب المذكور أعلاه باستلامي خطاب الاستدعاء الرسمي الصادر من مدرسة السعيد القرآنية، وسأحضر للإدارة بمشيئة الله تعالى في الموعد المحدد.'
   );
 
-  // بناء نص خطاب الاستدعاء ديناميكياً حسب السبب والمهلة والمشرف
   const buildSummonsTemplate = (kind: string, officer: string, deadline: string) => {
     const safeOfficer = officer.trim() || 'المشرف العام';
     const safeDeadline = deadline.trim() || 'خلال 48 ساعة';
@@ -297,7 +305,6 @@ export const ReportsView: React.FC<ReportsViewProps> = () => {
     setSummonsTearoffText('أقر أنا ولي أمر الطالب المذكور أعلاه باستلامي خطاب الاستدعاء الرسمي الصادر من مدرسة السعيد القرآنية، وسأحضر للإدارة بمشيئة الله تعالى في الموعد المحدد.');
   };
 
-  // تصفية البيانات الأساسية حسب الفرع المختار
   const branchStudents = useMemo(
     () => (selectedBranchId === 'all' ? students : students.filter((s) => s.branchId === selectedBranchId)),
     [students, selectedBranchId]
@@ -318,7 +325,6 @@ export const ReportsView: React.FC<ReportsViewProps> = () => {
       ? 'الإدارة المركزية (كافة الفروع)'
       : branches.find((b) => b.id === selectedBranchId)?.name || 'الفرع المعتمد';
 
-  // خيارات القائمة القابلة للبحث لاختيار الطالب في خطاب الاستدعاء
   const studentSearchOptions: SearchableOption[] = useMemo(() => {
     return branchStudents.map((s) => {
       const grpName = groups.find((g) => g.id === s.tahfeezGroupId)?.name || 'حلقة عامة';
@@ -331,7 +337,6 @@ export const ReportsView: React.FC<ReportsViewProps> = () => {
     });
   }, [branchStudents, groups]);
 
-  // خيارات القائمة القابلة للبحث لاختيار الحلقة في كشف التحضير الورقي
   const groupSearchOptions: SearchableOption[] = useMemo(() => {
     return branchGroups.map((g) => {
       const teacherName = teachers.find((t) => t.id === g.teacherId)?.fullName || 'المحفظ';
@@ -344,7 +349,6 @@ export const ReportsView: React.FC<ReportsViewProps> = () => {
     });
   }, [branchGroups, teachers, branches, selectedBranchId]);
 
-  // ضبط الاختيار الافتراضي للطالب والحلقة عند تغيير الفرع
   useEffect(() => {
     if (branchStudents.length > 0 && !branchStudents.some((s) => s.id === selectedStudentForDoc)) {
       setSelectedStudentForDoc(branchStudents[0].id);
@@ -357,18 +361,15 @@ export const ReportsView: React.FC<ReportsViewProps> = () => {
     }
   }, [branchGroups, selectedGroupForRoll]);
 
-  // إعادة ضبط فلاتر الجدول عند تبديل نوع التقرير
   const handleSelectReportType = (typeId: string) => {
     setActiveReportType(typeId);
     setReportSearchQuery('');
     setReportGroupFilter('all');
   };
 
-  // الطالب المختار لخطاب الاستدعاء
   const targetStudent =
     branchStudents.find((s) => s.id === selectedStudentForDoc) || branchStudents[0] || students[0];
 
-  // الحلقة المختارة لكشف التحضير الورقي (المنتظمون فقط)
   const activeRollGroup = branchGroups.find((g) => g.id === selectedGroupForRoll) || branchGroups[0];
   const activeRollTeacher = teachers.find((t) => t.id === activeRollGroup?.teacherId);
   const activeRollStudents = useMemo(() => {
@@ -380,7 +381,6 @@ export const ReportsView: React.FC<ReportsViewProps> = () => {
     );
   }, [students, activeRollGroup]);
 
-  // بيانات كشف الممنوعين من الدخول بعد الفلترة
   const filteredBannedStudents = useMemo(() => {
     const qNorm = normalizeArabicText(reportSearchQuery);
     const rawQ = reportSearchQuery.trim();
@@ -398,7 +398,6 @@ export const ReportsView: React.FC<ReportsViewProps> = () => {
     });
   }, [branchStudents, checkStudentBan, reportGroupFilter, reportSearchQuery]);
 
-  // بيانات كشف الطلاب العام بعد الفلترة
   const filteredGeneralStudents = useMemo(() => {
     const qNorm = normalizeArabicText(reportSearchQuery);
     const rawQ = reportSearchQuery.trim();
@@ -416,7 +415,6 @@ export const ReportsView: React.FC<ReportsViewProps> = () => {
     });
   }, [branchStudents, studentStatusFilter, reportGroupFilter, reportSearchQuery]);
 
-  // الأشهر المتاحة في الاستحقاقات المالية
   const availableFinanceMonths = useMemo(() => {
     const set = new Set<string>();
     dues.forEach((d) => {
@@ -426,7 +424,6 @@ export const ReportsView: React.FC<ReportsViewProps> = () => {
     return Array.from(set).sort((a, b) => b.localeCompare(a));
   }, [dues, selectedBranchId]);
 
-  // بيانات التقرير المالي بعد الفلترة
   const filteredDues = useMemo(() => {
     const qNorm = normalizeArabicText(reportSearchQuery);
     const rawQ = reportSearchQuery.trim();
@@ -453,7 +450,6 @@ export const ReportsView: React.FC<ReportsViewProps> = () => {
     return { totalAmount, totalPaid, totalRemaining };
   }, [filteredDues]);
 
-  // بيانات دوام المعلمين بعد الفلترة
   const filteredTeachers = useMemo(() => {
     const qNorm = normalizeArabicText(reportSearchQuery);
     const rawQ = reportSearchQuery.trim();
@@ -479,63 +475,56 @@ export const ReportsView: React.FC<ReportsViewProps> = () => {
 
   const showTableFilterBar = ['gatekeeper', 'students', 'finance', 'teachers'].includes(activeReportType);
 
-  return (
-    <div className="space-y-6">
+  const renderClickableStudentName = (student?: Student, fallback: string = 'طالب') => {
+    if (!student) return <span className="font-bold text-black">{fallback}</span>;
+    if (onSelectStudent) {
+      return (
+        <button
+          type="button"
+          onClick={() => onSelectStudent(student)}
+          className="font-bold text-[#4A2F18] hover:text-[#B9895B] underline decoration-dotted print:no-underline print:text-black text-right cursor-pointer"
+          title="فتح ملف الطالب الشامل"
+        >
+          {student.fullName}
+        </button>
+      );
+    }
+    return <span className="font-bold text-black">{student.fullName}</span>;
+  };
 
-      <style>{`
-        @media print {
-          body * {
-            visibility: hidden !important;
-          }
-          .printable-report-area, .printable-report-area * {
-            visibility: visible !important;
-          }
-          .printable-report-area {
-            position: absolute !important;
-            left: 0 !important;
-            top: 0 !important;
-            width: 100% !important;
-            margin: 0 !important;
-            padding: 20px !important;
-            box-shadow: none !important;
-            border: none !important;
-          }
-          .no-print {
-            display: none !important;
-          }
-        }
-      `}</style>
+  return (
+    <div className="space-y-4 sm:space-y-6">
       
       {/* Top Control Panel (hidden in print) */}
-      <div className="no-print bg-[#FFFFFF] p-5 rounded-2xl border border-[#E8DCCF] shadow-2xs space-y-4">
-        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border-b border-[#E8DCCF] pb-4">
+      <div className="no-print bg-[#FFFFFF] p-4 sm:p-5 rounded-2xl border border-[#E8DCCF] shadow-2xs space-y-4">
+        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 border-b border-[#E8DCCF] pb-4">
           <div>
             <h2 className="text-base font-bold text-[#4A2F18]">الدفاتر الميدانية والوثائق الحضورية والتقارير الإدارية</h2>
-            <p className="text-xs text-[#8C6D53]">
+            <p className="text-xs text-[#8C6D53] mt-0.5">
               طباعة خطابات استدعاء أولياء الأمور، كشوف الحلقات الورقية، وكشوفات المتابعة مع إمكانية البحث والتخصيص والتعديل المباشر قبل الطباعة
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
             <button
               type="button"
               onClick={() => setIsEditable(!isEditable)}
-              className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold transition cursor-pointer ${
+              className={`flex-1 sm:flex-none justify-center flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold transition cursor-pointer ${
                 isEditable 
                   ? 'bg-amber-600 hover:bg-amber-700 text-white shadow-2xs' 
                   : 'bg-[#F6EEE4] hover:bg-[#EADDCF] text-[#4A2F18]'
               }`}
             >
               <PenTool className="w-3.5 h-3.5" />
-              <span>{isEditable ? 'التعديل الحر على الورقة: مُفعل' : 'تفعيل التعديل الحر'}</span>
+              <span>{isEditable ? 'التعديل الحر: مُفعل' : 'تفعيل التعديل الحر'}</span>
             </button>
 
             <button
               onClick={handlePrint}
-              className="flex items-center gap-2 px-5 py-2 bg-[#4A2F18] hover:bg-[#382312] text-white rounded-xl text-xs font-bold transition shadow-xs cursor-pointer"
+              className="flex-1 sm:flex-none justify-center flex items-center gap-2 px-5 py-2 bg-[#4A2F18] hover:bg-[#382312] text-white rounded-xl text-xs font-bold transition shadow-xs cursor-pointer"
             >
               <Printer className="w-4 h-4 text-[#D8C3AE]" />
-              <span>طباعة المستند الحالي (A4)</span>
+              <span>طباعة المستند (A4)</span>
             </button>
           </div>
         </div>
@@ -543,12 +532,12 @@ export const ReportsView: React.FC<ReportsViewProps> = () => {
         {/* Categories Selector */}
         <div className="space-y-3">
           <div>
-            <span className="text-[11px] font-extrabold text-[#4A2F18] block mb-2 flex items-center gap-1.5">
+            <span className="text-[11px] font-extrabold text-[#4A2F18] mb-2 flex items-center gap-1.5">
               <BookOpen className="w-3.5 h-3.5 text-[#B9895B]" />
               <span>وثائق ونماذج العمل الحضوري المباشر مع الطالب وولي الأمر:</span>
             </span>
 
-            <div className="flex flex-wrap gap-2 text-xs">
+            <div className="grid grid-cols-1 sm:flex sm:flex-wrap gap-2 text-xs">
               {[
                 { id: 'guardian_summons', label: 'خطاب استدعاء ولي الأمر (مع كعب استلام)', icon: AlertTriangle },
                 { id: 'paper_roll', label: 'كشف حضور الحلقة الورقي (للتعليق)', icon: ClipboardList },
@@ -559,13 +548,13 @@ export const ReportsView: React.FC<ReportsViewProps> = () => {
                   <button
                     key={type.id}
                     onClick={() => handleSelectReportType(type.id)}
-                    className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl font-bold transition cursor-pointer ${
+                    className={`flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl font-bold transition cursor-pointer ${
                       isActive
                         ? 'bg-[#4A2F18] text-white shadow-2xs'
                         : 'bg-[#F6EEE4] text-[#6D4C3D] hover:bg-[#EADDCF]'
                     }`}
                   >
-                    <Icon className={`w-3.5 h-3.5 ${isActive ? 'text-[#D8C3AE]' : 'text-[#8C6D53]'}`} />
+                    <Icon className={`w-3.5 h-3.5 shrink-0 ${isActive ? 'text-[#D8C3AE]' : 'text-[#8C6D53]'}`} />
                     <span>{type.label}</span>
                   </button>
                 );
@@ -574,12 +563,12 @@ export const ReportsView: React.FC<ReportsViewProps> = () => {
           </div>
 
           <div className="pt-2 border-t border-[#E8DCCF]">
-            <span className="text-[11px] font-bold text-[#8C6D53] block mb-2 flex items-center gap-1.5">
+            <span className="text-[11px] font-bold text-[#8C6D53] mb-2 flex items-center gap-1.5">
               <FileText className="w-3.5 h-3.5" />
               <span>التقارير والكشوفات الإدارية والمالية:</span>
             </span>
 
-            <div className="flex flex-wrap gap-2 text-xs">
+            <div className="grid grid-cols-1 sm:flex sm:flex-wrap gap-2 text-xs">
               {[
                 { id: 'gatekeeper', label: 'كشف الممنوعين من الدخول (للبوابة والأمن)', icon: ShieldAlert, danger: true },
                 { id: 'students', label: 'كشف قيد الطلاب العام المعتمد', icon: Users },
@@ -593,7 +582,7 @@ export const ReportsView: React.FC<ReportsViewProps> = () => {
                   <button
                     key={type.id}
                     onClick={() => handleSelectReportType(type.id)}
-                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-bold transition cursor-pointer text-[11px] ${
+                    className={`flex items-center gap-1.5 px-3 py-2 rounded-xl font-bold transition cursor-pointer text-[11px] ${
                       isActive
                         ? 'bg-[#4A2F18] text-white shadow-2xs'
                         : type.danger
@@ -601,7 +590,7 @@ export const ReportsView: React.FC<ReportsViewProps> = () => {
                         : 'bg-gray-100 text-[#4A2F18] hover:bg-gray-200'
                     }`}
                   >
-                    <Icon className={`w-3.5 h-3.5 ${isActive ? 'text-[#D8C3AE]' : ''}`} />
+                    <Icon className={`w-3.5 h-3.5 shrink-0 ${isActive ? 'text-[#D8C3AE]' : ''}`} />
                     <span>{type.label}</span>
                   </button>
                 );
@@ -611,7 +600,7 @@ export const ReportsView: React.FC<ReportsViewProps> = () => {
 
           {/* Searchable Student Picker for Guardian Summons */}
           {activeReportType === 'guardian_summons' && (
-            <div className="p-3.5 bg-[#F6EEE4] rounded-xl border border-[#E8DCCF] flex flex-col sm:flex-row sm:items-center gap-3 text-xs">
+            <div className="p-3.5 bg-[#F6EEE4] rounded-xl border border-[#E8DCCF] flex flex-col sm:flex-row sm:items-center gap-2.5 text-xs">
               <span className="font-extrabold text-[#4A2F18] shrink-0">تخصيص المستند لطالب محدد:</span>
               <SearchableDropdown
                 options={studentSearchOptions}
@@ -631,14 +620,14 @@ export const ReportsView: React.FC<ReportsViewProps> = () => {
               <div className="flex items-center justify-between border-b border-[#E8DCCF] pb-2">
                 <div className="flex items-center gap-2">
                   <PenTool className="w-4 h-4 text-[#B9895B]" />
-                  <span className="font-extrabold text-xs text-[#4A2F18]">لوحة التعديل والتحكم الكامل في نص خطاب الاستدعاء</span>
+                  <span className="font-extrabold text-xs text-[#4A2F18]">لوحة التعديل والتحكم في نص خطاب الاستدعاء</span>
                 </div>
                 <button
                   type="button"
                   onClick={handleResetSummons}
                   className="text-[11px] text-[#8C6D53] hover:text-[#4A2F18] font-bold underline cursor-pointer"
                 >
-                  استعادة النص الافتراضي
+                  استعادة الافتراضي
                 </button>
               </div>
 
@@ -648,7 +637,7 @@ export const ReportsView: React.FC<ReportsViewProps> = () => {
                   <select
                     value={summonsReasonKind}
                     onChange={(e) => handleReasonKindChange(e.target.value)}
-                    className="w-full px-2.5 py-1.5 rounded-lg border border-[#E8DCCF] bg-white font-bold text-[#4A2F18]"
+                    className="w-full px-2.5 py-2 rounded-lg border border-[#E8DCCF] bg-white font-bold text-[#4A2F18]"
                   >
                     <option value="تكرار الغياب">تكرار الغياب وتجاوز الحد</option>
                     <option value="تراجع الحفظ">تراجع ملحوظ في الحفظ والمراجعة</option>
@@ -664,7 +653,7 @@ export const ReportsView: React.FC<ReportsViewProps> = () => {
                     value={summonsDeadline}
                     onChange={(e) => handleDeadlineChange(e.target.value)}
                     placeholder="خلال 48 ساعة"
-                    className="w-full px-2.5 py-1.5 rounded-lg border border-[#E8DCCF] bg-white font-bold text-[#4A2F18]"
+                    className="w-full px-2.5 py-2 rounded-lg border border-[#E8DCCF] bg-white font-bold text-[#4A2F18]"
                   />
                 </div>
 
@@ -675,7 +664,7 @@ export const ReportsView: React.FC<ReportsViewProps> = () => {
                     value={summonsOfficer}
                     onChange={(e) => handleOfficerChange(e.target.value)}
                     placeholder="المشرف العام / مدير المدرسة"
-                    className="w-full px-2.5 py-1.5 rounded-lg border border-[#E8DCCF] bg-white font-bold text-[#4A2F18]"
+                    className="w-full px-2.5 py-2 rounded-lg border border-[#E8DCCF] bg-white font-bold text-[#4A2F18]"
                   />
                 </div>
               </div>
@@ -686,7 +675,7 @@ export const ReportsView: React.FC<ReportsViewProps> = () => {
                   rows={2}
                   value={summonsBody}
                   onChange={(e) => setSummonsBody(e.target.value)}
-                  className="w-full p-2 text-xs rounded-lg border border-[#E8DCCF] bg-white text-[#2C1810] font-medium leading-relaxed"
+                  className="w-full p-2.5 text-xs rounded-lg border border-[#E8DCCF] bg-white text-[#2C1810] font-medium leading-relaxed"
                 />
               </div>
             </div>
@@ -694,7 +683,7 @@ export const ReportsView: React.FC<ReportsViewProps> = () => {
 
           {/* Searchable Group Picker for Paper Roll */}
           {activeReportType === 'paper_roll' && (
-            <div className="p-3.5 bg-[#F6EEE4] rounded-xl border border-[#E8DCCF] flex flex-col sm:flex-row sm:items-center gap-3 text-xs">
+            <div className="p-3.5 bg-[#F6EEE4] rounded-xl border border-[#E8DCCF] flex flex-col sm:flex-row sm:items-center gap-2.5 text-xs">
               <span className="font-extrabold text-[#4A2F18] shrink-0">اختيار الحلقة لطباعة كشف التحضير الورقي:</span>
               <SearchableDropdown
                 options={groupSearchOptions}
@@ -712,13 +701,13 @@ export const ReportsView: React.FC<ReportsViewProps> = () => {
           {showTableFilterBar && (
             <div className="p-3.5 bg-[#FBF8F5] rounded-xl border border-[#E8DCCF] grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
               <div className="relative">
-                <Search className="w-4 h-4 absolute right-3 top-2 text-[#8C6D53]" />
+                <Search className="w-4 h-4 absolute right-3 top-3 text-[#8C6D53]" />
                 <input
                   type="text"
                   placeholder={activeReportType === 'teachers' ? 'بحث باسم المعلم أو الهاتف...' : 'بحث باسم الطالب أو هاتف ولي الأمر...'}
                   value={reportSearchQuery}
                   onChange={(e) => setReportSearchQuery(e.target.value)}
-                  className="w-full pl-3 pr-9 py-1.5 rounded-lg border border-[#E8DCCF] bg-white text-[#4A2F18] focus:outline-hidden focus:border-[#4A2F18]"
+                  className="w-full pl-3 pr-9 py-2 rounded-lg border border-[#E8DCCF] bg-white text-[#4A2F18] focus:outline-hidden focus:border-[#4A2F18]"
                 />
               </div>
 
@@ -727,7 +716,7 @@ export const ReportsView: React.FC<ReportsViewProps> = () => {
                   <select
                     value={reportGroupFilter}
                     onChange={(e) => setReportGroupFilter(e.target.value)}
-                    className="w-full py-1.5 px-2.5 rounded-lg border border-[#E8DCCF] bg-white text-[#4A2F18] font-medium"
+                    className="w-full py-2 px-2.5 rounded-lg border border-[#E8DCCF] bg-white text-[#4A2F18] font-medium"
                   >
                     <option value="all">جميع الحلقات</option>
                     {branchGroups.map((g) => (
@@ -742,7 +731,7 @@ export const ReportsView: React.FC<ReportsViewProps> = () => {
                   <select
                     value={studentStatusFilter}
                     onChange={(e) => setStudentStatusFilter(e.target.value)}
-                    className="w-full py-1.5 px-2.5 rounded-lg border border-[#E8DCCF] bg-white text-[#4A2F18] font-bold"
+                    className="w-full py-2 px-2.5 rounded-lg border border-[#E8DCCF] bg-white text-[#4A2F18] font-bold"
                   >
                     <option value="active">الطلاب المنتظمون فقط</option>
                     <option value="dropped">الطلاب المنقطعون</option>
@@ -758,7 +747,7 @@ export const ReportsView: React.FC<ReportsViewProps> = () => {
                     <select
                       value={financeStatusFilter}
                       onChange={(e) => setFinanceStatusFilter(e.target.value)}
-                      className="w-full py-1.5 px-2.5 rounded-lg border border-[#E8DCCF] bg-white text-[#4A2F18] font-bold"
+                      className="w-full py-2 px-2.5 rounded-lg border border-[#E8DCCF] bg-white text-[#4A2F18] font-bold"
                     >
                       <option value="unpaid">المتأخرات وغير المسدد فقط</option>
                       <option value="paid">المسدد بالكامل فقط</option>
@@ -770,7 +759,7 @@ export const ReportsView: React.FC<ReportsViewProps> = () => {
                     <select
                       value={financeMonthFilter}
                       onChange={(e) => setFinanceMonthFilter(e.target.value)}
-                      className="w-full py-1.5 px-2.5 rounded-lg border border-[#E8DCCF] bg-white text-[#4A2F18] font-medium tabular-nums"
+                      className="w-full py-2 px-2.5 rounded-lg border border-[#E8DCCF] bg-white text-[#4A2F18] font-medium tabular-nums"
                     >
                       <option value="all">جميع الأشهر</option>
                       {availableFinanceMonths.map((m) => (
@@ -788,7 +777,7 @@ export const ReportsView: React.FC<ReportsViewProps> = () => {
                     type="date"
                     value={teacherDateFilter}
                     onChange={(e) => setTeacherDateFilter(e.target.value)}
-                    className="w-full py-1.5 px-2.5 rounded-lg border border-[#E8DCCF] bg-white text-[#4A2F18] font-bold tabular-nums"
+                    className="w-full py-2 px-2.5 rounded-lg border border-[#E8DCCF] bg-white text-[#4A2F18] font-bold tabular-nums"
                   />
                 </div>
               )}
@@ -820,22 +809,22 @@ export const ReportsView: React.FC<ReportsViewProps> = () => {
       <div 
         contentEditable={isEditable} 
         suppressContentEditableWarning={true}
-        className={`printable-report-area bg-[#FFFFFF] p-8 sm:p-10 rounded-2xl border border-[#E8DCCF] shadow-sm text-black transition-all ${
+        className={`printable-report-area bg-[#FFFFFF] p-4 sm:p-10 rounded-2xl border border-[#E8DCCF] shadow-sm text-black transition-all overflow-x-auto ${
           isEditable ? 'ring-2 ring-amber-400/40' : ''
         }`}
       >
         {isEditable && (
           <div className="no-print mb-4 p-3 bg-amber-50 border border-amber-300 rounded-xl text-xs font-bold text-amber-900 flex items-center justify-between">
             <span className="flex items-center gap-2">
-              <PenTool className="w-4 h-4 text-amber-700" />
-              <span>وضع التحرير الحر نَشط: يمكنك النقر مباشرة فوق أي عنوان أو نص أو خلية جدول لتعديلها قبل الطباعة.</span>
+              <PenTool className="w-4 h-4 text-amber-700 shrink-0" />
+              <span>وضع التحرير الحر نَشط: انقر مباشرة فوق أي عنوان أو نص أو خلية جدول لتعديلها قبل الطباعة.</span>
             </span>
           </div>
         )}
         
         {/* Document Official Header */}
         <div className="border-b-2 border-black pb-4 mb-6">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-3">
             <div>
               <h1 className="text-base font-extrabold text-black">{settings?.associationName || 'الجمعية الخيرية'}</h1>
               <h2 className="text-sm font-black text-black mt-0.5">{settings?.schoolName || 'مدرسة السعيد القرآنية'}</h2>
@@ -846,14 +835,14 @@ export const ReportsView: React.FC<ReportsViewProps> = () => {
               <img 
                 src={settings?.logoUrl || '/school_logo.jpg'} 
                 alt="شعار المدرسة" 
-                className="w-16 h-16 rounded-full object-cover border-2 border-black/40 shadow-xs"
+                className="w-14 h-14 sm:w-16 sm:h-16 rounded-full object-cover border-2 border-black/40 shadow-xs shrink-0"
                 referrerPolicy="no-referrer"
                 onError={(e) => { e.currentTarget.src = '/school_logo.jpg'; }}
               />
             )}
           </div>
 
-          <div className="mt-3 pt-2 border-t border-gray-300 flex items-center justify-between text-[11px] text-gray-700 font-bold">
+          <div className="mt-3 pt-2 border-t border-gray-300 flex flex-wrap items-center justify-between gap-2 text-[11px] text-gray-700 font-bold">
             <span>التاريخ: <strong className="text-black tabular-nums">{new Date().toLocaleDateString('ar-EG', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}</strong></span>
             <span>العام الدراسي: <strong className="text-black">1447-1448 هـ / 2026-2027 م</strong></span>
             <span>رقم الوثيقة: <strong className="text-black font-mono">DOC-{targetStudent ? targetStudent.id.toUpperCase() : 'PRINT'}-2026</strong></span>
@@ -870,7 +859,7 @@ export const ReportsView: React.FC<ReportsViewProps> = () => {
               </p>
             </div>
 
-            <div className="flex items-center justify-between text-[11px] font-bold text-gray-800">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-bold text-gray-800">
               <span>مواعيد الحلقة: {activeRollGroup?.days ? activeRollGroup.days.join('، ') : 'السبت، الاثنين، الأربعاء'} ({activeRollGroup?.startTime || '15:30'} – {activeRollGroup?.endTime || '17:30'})</span>
               <span>شهر: {currentMonthYearArabic} • عدد الطلاب المنتظمين: {activeRollStudents.length}</span>
             </div>
@@ -880,41 +869,43 @@ export const ReportsView: React.FC<ReportsViewProps> = () => {
                 لا يوجد طلاب منتظمون مقيدون في هذه الحلقة حالياً لطباعة الكشف.
               </div>
             ) : (
-              <table className="w-full text-right border-collapse text-[10px] border border-black">
-                <thead>
-                  <tr className="bg-gray-100 font-bold border-b border-black text-center">
-                    <th className="py-2 px-1 border-l border-black w-8">م</th>
-                    <th className="py-2 px-2 border-l border-black w-44 text-right">اسم الطالب رباعي</th>
-                    <th className="py-2 px-1 border-l border-black w-16">الصف</th>
-                    {Array.from({ length: 12 }).map((_, i) => (
-                      <th key={i} className="py-1 px-0.5 border-l border-black text-center w-6 tabular-nums">
-                        {i + 1}
-                      </th>
-                    ))}
-                    <th className="py-2 px-1 border-l border-black w-16">إجمالي الحضور</th>
-                    <th className="py-2 px-1 border-l border-black w-16">إجمالي الغياب</th>
-                    <th className="py-2 px-2 w-32">ملاحظات المحفظ</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-black">
-                  {activeRollStudents.map((s, idx) => (
-                    <tr key={s.id} className="h-8">
-                      <td className="py-1 px-1 border-l border-black text-center font-bold tabular-nums">{idx + 1}</td>
-                      <td className="py-1 px-2 border-l border-black font-bold text-black text-xs">{s.fullName}</td>
-                      <td className="py-1 px-1 border-l border-black text-center">{s.grade}</td>
+              <div className="overflow-x-auto">
+                <table className="w-full text-right border-collapse text-[10px] border border-black">
+                  <thead>
+                    <tr className="bg-gray-100 font-bold border-b border-black text-center">
+                      <th className="py-2 px-1 border-l border-black w-8">م</th>
+                      <th className="py-2 px-2 border-l border-black w-44 text-right">اسم الطالب رباعي</th>
+                      <th className="py-2 px-1 border-l border-black w-16">الصف</th>
                       {Array.from({ length: 12 }).map((_, i) => (
-                        <td key={i} className="py-1 px-0.5 border-l border-black text-center"></td>
+                        <th key={i} className="py-1 px-0.5 border-l border-black text-center w-6 tabular-nums">
+                          {i + 1}
+                        </th>
                       ))}
-                      <td className="py-1 px-1 border-l border-black text-center text-[10px]">......</td>
-                      <td className="py-1 px-1 border-l border-black text-center text-[10px]">......</td>
-                      <td className="py-1 px-2 text-[9px] text-gray-400">...................</td>
+                      <th className="py-2 px-1 border-l border-black w-16">إجمالي الحضور</th>
+                      <th className="py-2 px-1 border-l border-black w-16">إجمالي الغياب</th>
+                      <th className="py-2 px-2 w-32">ملاحظات المحفظ</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody className="divide-y divide-black">
+                    {activeRollStudents.map((s, idx) => (
+                      <tr key={s.id} className="h-8">
+                        <td className="py-1 px-1 border-l border-black text-center font-bold tabular-nums">{idx + 1}</td>
+                        <td className="py-1 px-2 border-l border-black font-bold text-black text-xs">{s.fullName}</td>
+                        <td className="py-1 px-1 border-l border-black text-center">{s.grade}</td>
+                        {Array.from({ length: 12 }).map((_, i) => (
+                          <td key={i} className="py-1 px-0.5 border-l border-black text-center"></td>
+                        ))}
+                        <td className="py-1 px-1 border-l border-black text-center text-[10px]">......</td>
+                        <td className="py-1 px-1 border-l border-black text-center text-[10px]">......</td>
+                        <td className="py-1 px-2 text-[9px] text-gray-400">...................</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             )}
 
-            <div className="flex items-center justify-between text-[10px] text-gray-700 pt-2 border-t border-black">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] text-gray-700 pt-2 border-t border-black">
               <span>الرموز المعتمدة: [ ✔ حاضر ] [ ✘ غائب ] [ ع غائب بعذر ]</span>
               <span>توقيع الشيخ المحفظ: .......................................</span>
             </div>
@@ -945,12 +936,12 @@ export const ReportsView: React.FC<ReportsViewProps> = () => {
             </div>
 
             <div className="pt-6 border-t-2 border-dashed border-black space-y-3 text-xs">
-              <div className="flex justify-between font-bold">
+              <div className="flex flex-wrap justify-between gap-2 font-bold">
                 <span>كعب استلام إخطار الاستدعاء (يقطعه ولي الأمر ويوقعه ويعيده مع الطالب):</span>
                 <span>التاريخ: ..... / ..... / 2026 م</span>
               </div>
               <p className="text-[11px] text-gray-800">{summonsTearoffText}</p>
-              <div className="flex justify-between items-end pt-3 font-bold">
+              <div className="flex flex-wrap justify-between items-end gap-3 pt-3 font-bold">
                 <span>رقم هاتف ولي الأمر: <span className="tabular-nums dir-ltr inline-block">{targetStudent.guardianPhone || '.......................................'}</span></span>
                 <span>توقيع ولي الأمر: .......................................</span>
               </div>
@@ -961,7 +952,7 @@ export const ReportsView: React.FC<ReportsViewProps> = () => {
         {/* DOCUMENT: GATEKEEPER BANNED STUDENTS */}
         {activeReportType === 'gatekeeper' && (
           <div className="space-y-4">
-            <div className="bg-red-50 border-2 border-red-300 rounded-xl p-4 flex items-center justify-between text-red-900">
+            <div className="bg-red-50 border-2 border-red-300 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-red-900">
               <div className="flex items-center gap-3">
                 <ShieldAlert className="w-6 h-6 text-red-700 shrink-0" />
                 <div>
@@ -971,44 +962,46 @@ export const ReportsView: React.FC<ReportsViewProps> = () => {
                   </p>
                 </div>
               </div>
-              <div className="text-center font-black text-xl tabular-nums bg-white px-4 py-2 rounded-lg border border-red-300">
+              <div className="text-center font-black text-lg sm:text-xl tabular-nums bg-white px-4 py-2 rounded-lg border border-red-300 shrink-0">
                 {filteredBannedStudents.length} ممنوع
               </div>
             </div>
 
-            <table className="w-full text-right border-collapse text-xs border border-black">
-              <thead>
-                <tr className="bg-red-100 text-red-900 font-bold border-b border-black">
-                  <th className="py-2.5 px-3 border-l border-black w-12 text-center">م</th>
-                  <th className="py-2.5 px-4 border-l border-black">الاسم رباعي</th>
-                  <th className="py-2.5 px-3 border-l border-black">المرحلة والصف</th>
-                  <th className="py-2.5 px-3 border-l border-black">هاتف ولي الأمر</th>
-                  <th className="py-2.5 px-4">سبب المنع والإجراء المطلوب</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-black">
-                {filteredBannedStudents.length === 0 ? (
-                  <tr>
-                    <td colSpan={5} className="py-8 text-center text-emerald-800 font-bold">
-                      لا يوجد أي طالب ممنوع من الدخول ضمن نطاق البحث الحالي.
-                    </td>
+            <div className="overflow-x-auto">
+              <table className="w-full text-right border-collapse text-xs border border-black">
+                <thead>
+                  <tr className="bg-red-100 text-red-900 font-bold border-b border-black">
+                    <th className="py-2.5 px-3 border-l border-black w-12 text-center">م</th>
+                    <th className="py-2.5 px-4 border-l border-black">الاسم رباعي</th>
+                    <th className="py-2.5 px-3 border-l border-black">المرحلة والصف</th>
+                    <th className="py-2.5 px-3 border-l border-black">هاتف ولي الأمر</th>
+                    <th className="py-2.5 px-4">سبب المنع والإجراء المطلوب</th>
                   </tr>
-                ) : (
-                  filteredBannedStudents.map((student, idx) => {
-                    const ban = checkStudentBan ? checkStudentBan(student.id) : { details: '' };
-                    return (
-                      <tr key={student.id} className="hover:bg-red-50/40">
-                        <td className="py-2.5 px-3 border-l border-black text-center font-bold tabular-nums">{idx + 1}</td>
-                        <td className="py-2.5 px-4 border-l border-black font-black text-black">{student.fullName}</td>
-                        <td className="py-2.5 px-3 border-l border-black">{student.grade}</td>
-                        <td className="py-2.5 px-3 border-l border-black tabular-nums dir-ltr text-right font-medium">{student.guardianPhone}</td>
-                        <td className="py-2.5 px-4 text-red-700 font-bold">{ban.details}</td>
-                      </tr>
-                    );
-                  })
-                )}
-              </tbody>
-            </table>
+                </thead>
+                <tbody className="divide-y divide-black">
+                  {filteredBannedStudents.length === 0 ? (
+                    <tr>
+                      <td colSpan={5} className="py-8 text-center text-emerald-800 font-bold">
+                        لا يوجد أي طالب ممنوع من الدخول ضمن نطاق البحث الحالي.
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredBannedStudents.map((student, idx) => {
+                      const ban = checkStudentBan ? checkStudentBan(student.id) : { details: '' };
+                      return (
+                        <tr key={student.id} className="hover:bg-red-50/40">
+                          <td className="py-2.5 px-3 border-l border-black text-center font-bold tabular-nums">{idx + 1}</td>
+                          <td className="py-2.5 px-4 border-l border-black">{renderClickableStudentName(student)}</td>
+                          <td className="py-2.5 px-3 border-l border-black">{student.grade}</td>
+                          <td className="py-2.5 px-3 border-l border-black tabular-nums dir-ltr text-right font-medium">{student.guardianPhone}</td>
+                          <td className="py-2.5 px-4 text-red-700 font-bold">{ban.details}</td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
           </div>
         )}
 
@@ -1018,112 +1011,116 @@ export const ReportsView: React.FC<ReportsViewProps> = () => {
             <h3 className="text-sm font-bold text-black border-b border-black pb-2">
               سجل قيد الطلاب المعتمد — عدد السجلات المعروضة ({filteredGeneralStudents.length} طالب)
             </h3>
-            <table className="w-full text-right border-collapse text-xs border border-black">
-              <thead>
-                <tr className="bg-gray-100 text-black font-bold border-b border-black">
-                  <th className="py-2.5 px-3 border-l border-black w-12 text-center">م</th>
-                  <th className="py-2.5 px-4 border-l border-black">الاسم رباعي</th>
-                  <th className="py-2.5 px-3 border-l border-black">الصف والمرحلة</th>
-                  <th className="py-2.5 px-3 border-l border-black">هاتف ولي الأمر</th>
-                  <th className="py-2.5 px-3 border-l border-black">حلقة التحفيظ</th>
-                  <th className="py-2.5 px-3 border-l border-black">لقاء الجمعة</th>
-                  <th className="py-2.5 px-3">الحالة والغياب</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-black">
-                {filteredGeneralStudents.length === 0 ? (
-                  <tr>
-                    <td colSpan={7} className="py-8 text-center text-gray-600 font-bold">
-                      لا توجد سجلات طلاب مطابقة لخيارات الفلترة الحالية.
-                    </td>
+            <div className="overflow-x-auto">
+              <table className="w-full text-right border-collapse text-xs border border-black">
+                <thead>
+                  <tr className="bg-gray-100 text-black font-bold border-b border-black">
+                    <th className="py-2.5 px-3 border-l border-black w-12 text-center">م</th>
+                    <th className="py-2.5 px-4 border-l border-black">الاسم رباعي</th>
+                    <th className="py-2.5 px-3 border-l border-black">الصف والمرحلة</th>
+                    <th className="py-2.5 px-3 border-l border-black">هاتف ولي الأمر</th>
+                    <th className="py-2.5 px-3 border-l border-black">حلقة التحفيظ</th>
+                    <th className="py-2.5 px-3 border-l border-black">لقاء الجمعة</th>
+                    <th className="py-2.5 px-3">الحالة والغياب</th>
                   </tr>
-                ) : (
-                  filteredGeneralStudents.map((s, idx) => (
-                    <tr key={s.id}>
-                      <td className="py-2 px-3 border-l border-black text-center font-bold tabular-nums">{idx + 1}</td>
-                      <td className="py-2 px-4 border-l border-black font-bold text-black">{s.fullName}</td>
-                      <td className="py-2 px-3 border-l border-black">{s.grade}</td>
-                      <td className="py-2 px-3 border-l border-black tabular-nums dir-ltr text-right">{s.guardianPhone}</td>
-                      <td className="py-2 px-3 border-l border-black">{groups.find(g => g.id === s.tahfeezGroupId)?.name || '—'}</td>
-                      <td className="py-2 px-3 border-l border-black">{groups.find(g => g.id === s.tarbawiGroupId)?.name || '—'}</td>
-                      <td className="py-2 px-3 tabular-nums font-bold">
-                        {s.status === 'active'
-                          ? `منتظم (${getStudentAbsenceCountThisMonth ? getStudentAbsenceCountThisMonth(s.id) : 0} غياب)`
-                          : s.status === 'dropped'
-                          ? `منقطع (${s.droppedReason || 'بدون سبب'})`
-                          : 'مفصول مؤقتاً'}
+                </thead>
+                <tbody className="divide-y divide-black">
+                  {filteredGeneralStudents.length === 0 ? (
+                    <tr>
+                      <td colSpan={7} className="py-8 text-center text-gray-600 font-bold">
+                        لا توجد سجلات طلاب مطابقة لخيارات الفلترة الحالية.
                       </td>
                     </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
+                  ) : (
+                    filteredGeneralStudents.map((s, idx) => (
+                      <tr key={s.id}>
+                        <td className="py-2 px-3 border-l border-black text-center font-bold tabular-nums">{idx + 1}</td>
+                        <td className="py-2 px-4 border-l border-black">{renderClickableStudentName(s)}</td>
+                        <td className="py-2 px-3 border-l border-black">{s.grade}</td>
+                        <td className="py-2 px-3 border-l border-black tabular-nums dir-ltr text-right">{s.guardianPhone}</td>
+                        <td className="py-2 px-3 border-l border-black">{groups.find(g => g.id === s.tahfeezGroupId)?.name || '—'}</td>
+                        <td className="py-2 px-3 border-l border-black">{groups.find(g => g.id === s.tarbawiGroupId)?.name || '—'}</td>
+                        <td className="py-2 px-3 tabular-nums font-bold">
+                          {s.status === 'active'
+                            ? `منتظم (${getStudentAbsenceCountThisMonth ? getStudentAbsenceCountThisMonth(s.id) : 0} غياب)`
+                            : s.status === 'dropped'
+                            ? `منقطع (${s.droppedReason || 'بدون سبب'})`
+                            : 'مفصول مؤقتاً'}
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
           </div>
         )}
 
         {/* DOCUMENT: FINANCIAL DUES */}
         {activeReportType === 'finance' && (
           <div className="space-y-4">
-            <div className="flex items-center justify-between border-b border-black pb-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-black pb-2">
               <h3 className="text-sm font-bold text-black">
                 تقرير الاستحقاقات المالية والتحصيل ومتأخرات الطلاب ({filteredDues.length} بند)
               </h3>
-              <div className="flex items-center gap-3 text-[11px] font-bold tabular-nums">
+              <div className="flex flex-wrap items-center gap-3 text-[11px] font-bold tabular-nums">
                 <span>المستحق: {financeTotals.totalAmount.toLocaleString()} ج</span>
                 <span className="text-emerald-800">المحصل: {financeTotals.totalPaid.toLocaleString()} ج</span>
                 <span className="text-red-700">المتبقي: {financeTotals.totalRemaining.toLocaleString()} ج</span>
               </div>
             </div>
 
-            <table className="w-full text-right border-collapse text-xs border border-black">
-              <thead>
-                <tr className="bg-gray-100 text-black font-bold border-b border-black">
-                  <th className="py-2.5 px-3 border-l border-black w-12 text-center">م</th>
-                  <th className="py-2.5 px-4 border-l border-black">الطالب</th>
-                  <th className="py-2.5 px-3 border-l border-black">الشهر والبند</th>
-                  <th className="py-2.5 px-3 border-l border-black">المستحق</th>
-                  <th className="py-2.5 px-3 border-l border-black">المحصل</th>
-                  <th className="py-2.5 px-3 border-l border-black">المتبقي</th>
-                  <th className="py-2.5 px-3">حالة السداد</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-black">
-                {filteredDues.length === 0 ? (
-                  <tr>
-                    <td colSpan={7} className="py-8 text-center text-gray-600 font-bold">
-                      لا توجد استحقاقات مالية مطابقة لخيارات الفلترة الحالية.
-                    </td>
+            <div className="overflow-x-auto">
+              <table className="w-full text-right border-collapse text-xs border border-black">
+                <thead>
+                  <tr className="bg-gray-100 text-black font-bold border-b border-black">
+                    <th className="py-2.5 px-3 border-l border-black w-12 text-center">م</th>
+                    <th className="py-2.5 px-4 border-l border-black">الطالب</th>
+                    <th className="py-2.5 px-3 border-l border-black">الشهر والبند</th>
+                    <th className="py-2.5 px-3 border-l border-black">المستحق</th>
+                    <th className="py-2.5 px-3 border-l border-black">المحصل</th>
+                    <th className="py-2.5 px-3 border-l border-black">المتبقي</th>
+                    <th className="py-2.5 px-3">حالة السداد</th>
                   </tr>
-                ) : (
-                  filteredDues.map((d, idx) => {
-                    const student = students.find(s => s.id === d.studentId);
-                    const rem = Math.max(0, d.amount - d.paidAmount);
-                    return (
-                      <tr key={d.id}>
-                        <td className="py-2 px-3 border-l border-black text-center font-bold tabular-nums">{idx + 1}</td>
-                        <td className="py-2 px-4 border-l border-black font-bold text-black">{student?.fullName || 'طالب'}</td>
-                        <td className="py-2 px-3 border-l border-black">{d.month} ({d.kind === 'fine' ? 'غرامة' : 'اشتراك'})</td>
-                        <td className="py-2 px-3 border-l border-black tabular-nums font-bold">{d.amount} ج</td>
-                        <td className="py-2 px-3 border-l border-black tabular-nums text-emerald-800 font-bold">{d.paidAmount} ج</td>
-                        <td className="py-2 px-3 border-l border-black tabular-nums text-red-700 font-black">{rem} ج</td>
-                        <td className="py-2 px-3 font-bold">{d.status === 'paid' ? 'مسدد' : 'متأخر'}</td>
-                      </tr>
-                    );
-                  })
+                </thead>
+                <tbody className="divide-y divide-black">
+                  {filteredDues.length === 0 ? (
+                    <tr>
+                      <td colSpan={7} className="py-8 text-center text-gray-600 font-bold">
+                        لا توجد استحقاقات مالية مطابقة لخيارات الفلترة الحالية.
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredDues.map((d, idx) => {
+                      const student = students.find(s => s.id === d.studentId);
+                      const rem = Math.max(0, d.amount - d.paidAmount);
+                      return (
+                        <tr key={d.id}>
+                          <td className="py-2 px-3 border-l border-black text-center font-bold tabular-nums">{idx + 1}</td>
+                          <td className="py-2 px-4 border-l border-black">{renderClickableStudentName(student)}</td>
+                          <td className="py-2 px-3 border-l border-black">{d.month} ({d.kind === 'fine' ? 'غرامة' : 'اشتراك'})</td>
+                          <td className="py-2 px-3 border-l border-black tabular-nums font-bold">{d.amount} ج</td>
+                          <td className="py-2 px-3 border-l border-black tabular-nums text-emerald-800 font-bold">{d.paidAmount} ج</td>
+                          <td className="py-2 px-3 border-l border-black tabular-nums text-red-700 font-black">{rem} ج</td>
+                          <td className="py-2 px-3 font-bold">{d.status === 'paid' ? 'مسدد' : 'متأخر'}</td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+                {filteredDues.length > 0 && (
+                  <tfoot>
+                    <tr className="bg-gray-100 font-black border-t-2 border-black">
+                      <td colSpan={3} className="py-2.5 px-4 border-l border-black text-left">الإجمالي الكلي:</td>
+                      <td className="py-2.5 px-3 border-l border-black tabular-nums">{financeTotals.totalAmount.toLocaleString()} ج</td>
+                      <td className="py-2.5 px-3 border-l border-black tabular-nums text-emerald-800">{financeTotals.totalPaid.toLocaleString()} ج</td>
+                      <td className="py-2.5 px-3 border-l border-black tabular-nums text-red-700">{financeTotals.totalRemaining.toLocaleString()} ج</td>
+                      <td className="py-2.5 px-3">—</td>
+                    </tr>
+                  </tfoot>
                 )}
-              </tbody>
-              {filteredDues.length > 0 && (
-                <tfoot>
-                  <tr className="bg-gray-100 font-black border-t-2 border-black">
-                    <td colSpan={3} className="py-2.5 px-4 border-l border-black text-left">الإجمالي الكلي:</td>
-                    <td className="py-2.5 px-3 border-l border-black tabular-nums">{financeTotals.totalAmount.toLocaleString()} ج</td>
-                    <td className="py-2.5 px-3 border-l border-black tabular-nums text-emerald-800">{financeTotals.totalPaid.toLocaleString()} ج</td>
-                    <td className="py-2.5 px-3 border-l border-black tabular-nums text-red-700">{financeTotals.totalRemaining.toLocaleString()} ج</td>
-                    <td className="py-2.5 px-3">—</td>
-                  </tr>
-                </tfoot>
-              )}
-            </table>
+              </table>
+            </div>
           </div>
         )}
 
@@ -1133,47 +1130,49 @@ export const ReportsView: React.FC<ReportsViewProps> = () => {
             <h3 className="text-sm font-bold text-black border-b border-black pb-2">
               تقرير المقارنة الشاملة بين فروع المدرسة القرآنية
             </h3>
-            <table className="w-full text-right border-collapse text-xs border border-black">
-              <thead>
-                <tr className="bg-gray-100 text-black font-bold border-b border-black">
-                  <th className="py-2.5 px-3 border-l border-black text-center w-10">م</th>
-                  <th className="py-2.5 px-4 border-l border-black">اسم الفرع</th>
-                  <th className="py-2.5 px-3 border-l border-black">المدينة والمسؤول</th>
-                  <th className="py-2.5 px-3 border-l border-black text-center">الطلاب المنتظمون</th>
-                  <th className="py-2.5 px-3 border-l border-black text-center">المعلمون</th>
-                  <th className="py-2.5 px-3 border-l border-black text-center">السعة والإشغال</th>
-                  <th className="py-2.5 px-3 border-l border-black">المحصل المالي</th>
-                  <th className="py-2.5 px-3 border-l border-black">المتأخرات</th>
-                  <th className="py-2.5 px-3 text-center">الحالة</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-black">
-                {branches.map((b, idx) => {
-                  const bStudents = students.filter(s => s.branchId === b.id && s.status === 'active');
-                  const bTeachers = teachers.filter(t => t.branchId === b.id);
-                  const bDues = dues.filter(d => d.branchId === b.id);
-                  const bCollected = bDues.reduce((sum, d) => sum + d.paidAmount, 0);
-                  const bTotalDue = bDues.reduce((sum, d) => sum + d.amount, 0);
-                  const bArrears = Math.max(0, bTotalDue - bCollected);
-                  const bCapacity = b.capacity || 100;
-                  const bOccupancy = Math.min(100, Math.round((bStudents.length / bCapacity) * 100));
+            <div className="overflow-x-auto">
+              <table className="w-full text-right border-collapse text-xs border border-black">
+                <thead>
+                  <tr className="bg-gray-100 text-black font-bold border-b border-black">
+                    <th className="py-2.5 px-3 border-l border-black text-center w-10">م</th>
+                    <th className="py-2.5 px-4 border-l border-black">اسم الفرع</th>
+                    <th className="py-2.5 px-3 border-l border-black">المدينة والمسؤول</th>
+                    <th className="py-2.5 px-3 border-l border-black text-center">الطلاب المنتظمون</th>
+                    <th className="py-2.5 px-3 border-l border-black text-center">المعلمون</th>
+                    <th className="py-2.5 px-3 border-l border-black text-center">السعة والإشغال</th>
+                    <th className="py-2.5 px-3 border-l border-black">المحصل المالي</th>
+                    <th className="py-2.5 px-3 border-l border-black">المتأخرات</th>
+                    <th className="py-2.5 px-3 text-center">الحالة</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-black">
+                  {branches.map((b, idx) => {
+                    const bStudents = students.filter(s => s.branchId === b.id && s.status === 'active');
+                    const bTeachers = teachers.filter(t => t.branchId === b.id);
+                    const bDues = dues.filter(d => d.branchId === b.id);
+                    const bCollected = bDues.reduce((sum, d) => sum + d.paidAmount, 0);
+                    const bTotalDue = bDues.reduce((sum, d) => sum + d.amount, 0);
+                    const bArrears = Math.max(0, bTotalDue - bCollected);
+                    const bCapacity = b.capacity || 100;
+                    const bOccupancy = Math.min(100, Math.round((bStudents.length / bCapacity) * 100));
 
-                  return (
-                    <tr key={b.id}>
-                      <td className="py-2.5 px-3 border-l border-black text-center font-bold tabular-nums">{idx + 1}</td>
-                      <td className="py-2.5 px-4 border-l border-black font-bold text-black">{b.name}</td>
-                      <td className="py-2.5 px-3 border-l border-black">{b.city} — {b.managerName}</td>
-                      <td className="py-2.5 px-3 border-l border-black text-center tabular-nums font-black">{bStudents.length}</td>
-                      <td className="py-2.5 px-3 border-l border-black text-center tabular-nums">{bTeachers.length}</td>
-                      <td className="py-2.5 px-3 border-l border-black text-center tabular-nums font-bold">{bStudents.length}/{bCapacity} ({bOccupancy}%)</td>
-                      <td className="py-2.5 px-3 border-l border-black tabular-nums font-bold text-emerald-800">{bCollected.toLocaleString()} ج</td>
-                      <td className="py-2.5 px-3 border-l border-black tabular-nums font-black text-red-700">{bArrears.toLocaleString()} ج</td>
-                      <td className="py-2.5 px-3 text-center font-bold">{b.active ? 'نشط' : 'متوقف'}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+                    return (
+                      <tr key={b.id}>
+                        <td className="py-2.5 px-3 border-l border-black text-center font-bold tabular-nums">{idx + 1}</td>
+                        <td className="py-2.5 px-4 border-l border-black font-bold text-black">{b.name}</td>
+                        <td className="py-2.5 px-3 border-l border-black">{b.city} — {b.managerName}</td>
+                        <td className="py-2.5 px-3 border-l border-black text-center tabular-nums font-black">{bStudents.length}</td>
+                        <td className="py-2.5 px-3 border-l border-black text-center tabular-nums">{bTeachers.length}</td>
+                        <td className="py-2.5 px-3 border-l border-black text-center tabular-nums font-bold">{bStudents.length}/{bCapacity} ({bOccupancy}%)</td>
+                        <td className="py-2.5 px-3 border-l border-black tabular-nums font-bold text-emerald-800">{bCollected.toLocaleString()} ج</td>
+                        <td className="py-2.5 px-3 border-l border-black tabular-nums font-black text-red-700">{bArrears.toLocaleString()} ج</td>
+                        <td className="py-2.5 px-3 text-center font-bold">{b.active ? 'نشط' : 'متوقف'}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
           </div>
         )}
 
@@ -1183,51 +1182,65 @@ export const ReportsView: React.FC<ReportsViewProps> = () => {
             <h3 className="text-sm font-bold text-black border-b border-black pb-2">
               كشف حضور وانصراف المعلمين والمحفظين — بتاريخ ({teacherDateFilter})
             </h3>
-            <table className="w-full text-right border-collapse text-xs border border-black">
-              <thead>
-                <tr className="bg-gray-100 text-black font-bold border-b border-black">
-                  <th className="py-2.5 px-3 border-l border-black w-10 text-center">م</th>
-                  <th className="py-2.5 px-4 border-l border-black">اسم المعلم / المحفظ</th>
-                  <th className="py-2.5 px-3 border-l border-black">رقم الهاتف</th>
-                  <th className="py-2.5 px-3 border-l border-black text-center">الحالة</th>
-                  <th className="py-2.5 px-3 border-l border-black text-center">وقت الحضور</th>
-                  <th className="py-2.5 px-3 border-l border-black text-center">وقت الانصراف</th>
-                  <th className="py-2.5 px-4">سبب العذر / الملاحظات</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-black">
-                {filteredTeachers.length === 0 ? (
-                  <tr>
-                    <td colSpan={7} className="py-8 text-center text-gray-600 font-bold">
-                      لا يوجد معلمون مطابقون لخيارات البحث الحالية.
-                    </td>
+            <div className="overflow-x-auto">
+              <table className="w-full text-right border-collapse text-xs border border-black">
+                <thead>
+                  <tr className="bg-gray-100 text-black font-bold border-b border-black">
+                    <th className="py-2.5 px-3 border-l border-black w-10 text-center">م</th>
+                    <th className="py-2.5 px-4 border-l border-black">اسم المعلم / المحفظ</th>
+                    <th className="py-2.5 px-3 border-l border-black">رقم الهاتف</th>
+                    <th className="py-2.5 px-3 border-l border-black text-center">الحالة</th>
+                    <th className="py-2.5 px-3 border-l border-black text-center">وقت الحضور</th>
+                    <th className="py-2.5 px-3 border-l border-black text-center">وقت الانصراف</th>
+                    <th className="py-2.5 px-4">سبب العذر / الملاحظات</th>
                   </tr>
-                ) : (
-                  filteredTeachers.map((t, idx) => {
-                    const att = teacherAttendance.find(
-                      a => a.teacherId === t.id && (!a.date || a.date === teacherDateFilter)
-                    );
-                    return (
-                      <tr key={t.id}>
-                        <td className="py-2.5 px-3 border-l border-black text-center font-bold tabular-nums">{idx + 1}</td>
-                        <td className="py-2.5 px-4 border-l border-black font-bold">{t.fullName}</td>
-                        <td className="py-2.5 px-3 border-l border-black tabular-nums dir-ltr text-right">{t.phone}</td>
-                        <td className="py-2.5 px-3 border-l border-black text-center font-bold">
-                          {att?.status === 'absent'
-                            ? 'غائب'
-                            : att?.status === 'excused'
-                            ? 'معذور'
-                            : 'حاضر'}
-                        </td>
-                        <td className="py-2.5 px-3 border-l border-black text-center tabular-nums">{att?.checkIn || '15:30'}</td>
-                        <td className="py-2.5 px-3 border-l border-black text-center tabular-nums">{att?.checkOut || '18:00'}</td>
-                        <td className="py-2.5 px-4 text-gray-700">{att?.excuseReason || 'دوام منتظم'}</td>
-                      </tr>
-                    );
-                  })
-                )}
-              </tbody>
-            </table>
+                </thead>
+                <tbody className="divide-y divide-black">
+                  {filteredTeachers.length === 0 ? (
+                    <tr>
+                      <td colSpan={7} className="py-8 text-center text-gray-600 font-bold">
+                        لا يوجد معلمون مطابقون لخيارات البحث الحالية.
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredTeachers.map((t, idx) => {
+                      const att = teacherAttendance.find(
+                        a => a.teacherId === t.id && a.date === teacherDateFilter
+                      );
+                      return (
+                        <tr key={t.id}>
+                          <td className="py-2.5 px-3 border-l border-black text-center font-bold tabular-nums">{idx + 1}</td>
+                          <td className="py-2.5 px-4 border-l border-black font-bold">{t.fullName}</td>
+                          <td className="py-2.5 px-3 border-l border-black tabular-nums dir-ltr text-right">{t.phone}</td>
+                          <td className="py-2.5 px-3 border-l border-black text-center font-bold">
+                            {!att ? (
+                              <span className="text-gray-500">لم يُسجَّل</span>
+                            ) : att.status === 'absent' ? (
+                              <span className="text-red-700">غائب</span>
+                            ) : att.status === 'excused' ? (
+                              <span className="text-amber-800">معذور</span>
+                            ) : (
+                              <span className="text-emerald-800">حاضر</span>
+                            )}
+                          </td>
+                          <td className="py-2.5 px-3 border-l border-black text-center tabular-nums">
+                            {att && att.status === 'present' ? (att.checkIn || '15:30') : '—'}
+                          </td>
+                          <td className="py-2.5 px-3 border-l border-black text-center tabular-nums">
+                            {att && att.status === 'present' ? (att.checkOut || '18:00') : '—'}
+                          </td>
+                          <td className="py-2.5 px-4 text-gray-700">
+                            {!att
+                              ? 'لم يتم تسجيل دوام لهذا التاريخ'
+                              : att.excuseReason || (att.status === 'present' ? 'دوام منتظم' : '—')}
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
           </div>
         )}
 
