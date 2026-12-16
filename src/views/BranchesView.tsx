@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { useApp } from '../context/AppContext';
 import { Branch, Teacher, Group } from '../types';
 import { 
@@ -20,12 +20,191 @@ import {
   Filter,
   GraduationCap,
   MessageCircle,
-  UserPlus
+  UserPlus,
+  ChevronDown
 } from 'lucide-react';
 
 interface BranchesViewProps {
   onNavigateToStats: () => void;
 }
+
+/**
+ * تحويل الوقت من صيغة 24 ساعة (HH:mm) إلى نظام 12 ساعة عربي (03:30 م)
+ */
+export const formatTime12h = (time24?: string): string => {
+  if (!time24 || !time24.includes(':')) return time24 || '—';
+  const [hStr, mStr] = time24.split(':');
+  const h24 = parseInt(hStr, 10);
+  const m = parseInt(mStr, 10);
+  if (isNaN(h24) || isNaN(m)) return time24;
+
+  const period = h24 >= 12 ? 'م' : 'ص';
+  const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
+  return `${String(h12).padStart(2, '0')}:${String(m).padStart(2, '0')} ${period}`;
+};
+
+const parse24To12Parts = (time24: string): { hour12: number; minute: number; period: 'AM' | 'PM' } => {
+  const [hStr, mStr] = (time24 || '15:30').split(':');
+  const h24 = Math.min(23, Math.max(0, parseInt(hStr, 10) || 0));
+  const minute = Math.min(59, Math.max(0, parseInt(mStr, 10) || 0));
+  const period: 'AM' | 'PM' = h24 >= 12 ? 'PM' : 'AM';
+  const hour12 = h24 % 12 === 0 ? 12 : h24 % 12;
+  return { hour12, minute, period };
+};
+
+const format12PartsTo24 = (hour12: number, minute: number, period: 'AM' | 'PM'): string => {
+  let h24 = hour12 % 12;
+  if (period === 'PM') h24 += 12;
+  return `${String(h24).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
+};
+
+interface TimePicker12hProps {
+  value: string; // HH:mm (24h)
+  onChange: (newTime24: string) => void;
+  label?: string;
+}
+
+const HOURS_12 = [12, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
+const MINUTES_STEP_5 = [0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55];
+
+export const TimePicker12h: React.FC<TimePicker12hProps> = ({ value, onChange }) => {
+  const [isOpen, setIsOpen] = useState(false);
+  const containerRef = useRef<HTMLDivElement>(null);
+
+  const { hour12, minute, period } = useMemo(() => parse24To12Parts(value), [value]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+        setIsOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    return () => document.removeEventListener('mousedown', handleOutside);
+  }, [isOpen]);
+
+  const updateTime = (nextH: number, nextM: number, nextP: 'AM' | 'PM') => {
+    onChange(format12PartsTo24(nextH, nextM, nextP));
+  };
+
+  return (
+    <div ref={containerRef} className="relative">
+      <button
+        type="button"
+        onClick={() => setIsOpen(prev => !prev)}
+        className={`w-full px-3 py-2 rounded-xl border text-xs font-bold flex items-center justify-between gap-2 transition cursor-pointer ${
+          isOpen
+            ? 'border-[#4A2F18] bg-white ring-2 ring-[#4A2F18]/15 text-[#4A2F18]'
+            : 'border-[#E8DCCF] bg-[#FBF8F5] hover:border-[#B9895B] text-[#4A2F18]'
+        }`}
+      >
+        <div className="flex items-center gap-1.5">
+          <Clock className="w-3.5 h-3.5 text-[#B9895B] shrink-0" />
+          <span className="tabular-nums font-extrabold">
+            {String(hour12).padStart(2, '0')}:{String(minute).padStart(2, '0')}
+          </span>
+          <span
+            className={`px-1.5 py-0.5 rounded text-[10px] font-extrabold ${
+              period === 'PM'
+                ? 'bg-amber-100 text-amber-900'
+                : 'bg-sky-100 text-sky-900'
+            }`}
+          >
+            {period === 'PM' ? 'م' : 'ص'}
+          </span>
+        </div>
+        <ChevronDown className={`w-3.5 h-3.5 text-[#8C6D53] transition-transform ${isOpen ? 'rotate-180' : ''}`} />
+      </button>
+
+      {isOpen && (
+        <div className="absolute z-50 mt-1.5 right-0 w-64 sm:w-72 bg-white rounded-2xl border border-[#E8DCCF] shadow-2xl p-3 space-y-3 text-xs">
+          {/* Period Toggle (صباحاً / مساءً) */}
+          <div className="grid grid-cols-2 gap-1.5 bg-[#F6EEE4] p-1 rounded-xl border border-[#E8DCCF]">
+            <button
+              type="button"
+              onClick={() => updateTime(hour12, minute, 'AM')}
+              className={`py-1.5 rounded-lg font-extrabold text-[11px] transition cursor-pointer ${
+                period === 'AM'
+                  ? 'bg-[#4A2F18] text-white shadow-2xs'
+                  : 'text-[#6D4C3D] hover:text-[#4A2F18]'
+              }`}
+            >
+              صباحاً (ص)
+            </button>
+            <button
+              type="button"
+              onClick={() => updateTime(hour12, minute, 'PM')}
+              className={`py-1.5 rounded-lg font-extrabold text-[11px] transition cursor-pointer ${
+                period === 'PM'
+                  ? 'bg-[#4A2F18] text-white shadow-2xs'
+                  : 'text-[#6D4C3D] hover:text-[#4A2F18]'
+              }`}
+            >
+              مساءً (م)
+            </button>
+          </div>
+
+          {/* Hours Grid (1 - 12) */}
+          <div>
+            <span className="text-[10px] font-bold text-[#8C6D53] block mb-1.5">اختر الساعة:</span>
+            <div className="grid grid-cols-6 gap-1">
+              {HOURS_12.map(h => (
+                <button
+                  key={h}
+                  type="button"
+                  onClick={() => updateTime(h, minute, period)}
+                  className={`py-1.5 rounded-lg font-bold tabular-nums text-xs transition cursor-pointer ${
+                    hour12 === h
+                      ? 'bg-[#4A2F18] text-white shadow-2xs'
+                      : 'bg-[#FBF8F5] text-[#4A2F18] hover:bg-[#F6EEE4] border border-[#E8DCCF]/70'
+                  }`}
+                >
+                  {h}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Minutes Grid (00 - 55) */}
+          <div>
+            <span className="text-[10px] font-bold text-[#8C6D53] block mb-1.5">اختر الدقيقة:</span>
+            <div className="grid grid-cols-6 gap-1">
+              {MINUTES_STEP_5.map(m => (
+                <button
+                  key={m}
+                  type="button"
+                  onClick={() => updateTime(hour12, m, period)}
+                  className={`py-1.5 rounded-lg font-bold tabular-nums text-[11px] transition cursor-pointer ${
+                    minute === m
+                      ? 'bg-[#B9895B] text-white shadow-2xs'
+                      : 'bg-[#FBF8F5] text-[#4A2F18] hover:bg-[#F6EEE4] border border-[#E8DCCF]/70'
+                  }`}
+                >
+                  {String(m).padStart(2, '0')}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Done Button */}
+          <div className="pt-2 border-t border-[#E8DCCF] flex items-center justify-between">
+            <span className="text-[11px] font-bold text-[#4A2F18] tabular-nums">
+              المختار: {formatTime12h(value)}
+            </span>
+            <button
+              type="button"
+              onClick={() => setIsOpen(false)}
+              className="px-3 py-1 bg-[#4A2F18] hover:bg-[#382312] text-white rounded-lg text-[11px] font-bold cursor-pointer"
+            >
+              تم
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
 
 const formatWhatsAppUrl = (phone: string): string => {
   const digits = phone.replace(/\D/g, '');
@@ -35,6 +214,16 @@ const formatWhatsAppUrl = (phone: string): string => {
     : `20${digits.replace(/^0+/, '')}`;
   return `https://wa.me/${normalized}`;
 };
+
+const normalizeArabicText = (text: string): string =>
+  String(text || '')
+    .toLowerCase()
+    .replace(/[\u064B-\u0652]/g, '')
+    .replace(/[أإآ]/g, 'ا')
+    .replace(/ة/g, 'ه')
+    .replace(/ى/g, 'ي')
+    .replace(/\s+/g, ' ')
+    .trim();
 
 export const BranchesView: React.FC<BranchesViewProps> = ({ onNavigateToStats }) => {
   const { 
@@ -57,6 +246,19 @@ export const BranchesView: React.FC<BranchesViewProps> = ({ onNavigateToStats })
     currentUser 
   } = useApp();
 
+  // فهارس سريعة O(1) للفروع والمعلمين
+  const branchesMap = useMemo(() => {
+    const map = new Map<string, Branch>();
+    for (let i = 0; i < branches.length; i++) map.set(branches[i].id, branches[i]);
+    return map;
+  }, [branches]);
+
+  const teachersMap = useMemo(() => {
+    const map = new Map<string, Teacher>();
+    for (let i = 0; i < teachers.length; i++) map.set(teachers[i].id, teachers[i]);
+    return map;
+  }, [teachers]);
+
   const [subTab, setSubTab] = useState<'branches' | 'teachers' | 'groups'>('branches');
 
   const [searchQuery, setSearchQuery] = useState('');
@@ -69,6 +271,7 @@ export const BranchesView: React.FC<BranchesViewProps> = ({ onNavigateToStats })
   }, [selectedBranchId]);
 
   const [actionNotice, setActionNotice] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   // =========================================================================
   // 1. BRANCH MODALS & FORM STATES
@@ -83,49 +286,63 @@ export const BranchesView: React.FC<BranchesViewProps> = ({ onNavigateToStats })
   const [bCapacity, setBCapacity] = useState<number>(100);
   const [bNotes, setBNotes] = useState('');
 
-  const handleCreateBranch = (e: React.FormEvent) => {
+  const handleCreateBranch = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!bName.trim()) return;
+    if (!bName.trim() || isSubmitting) return;
 
-    addBranch({
-      name: bName.trim(),
-      city: bCity.trim() || 'المنيا',
-      address: bAddress.trim(),
-      phone: bPhone.trim(),
-      managerName: bManagerName.trim() || 'إدارة الفرع',
-      capacity: Number(bCapacity) || 100,
-      establishedDate: new Date().toISOString().slice(0, 10),
-      notes: bNotes.trim(),
-      active: true
-    });
+    setIsSubmitting(true);
+    try {
+      await Promise.resolve(
+        addBranch({
+          name: bName.trim(),
+          city: bCity.trim() || 'المنيا',
+          address: bAddress.trim(),
+          phone: bPhone.trim(),
+          managerName: bManagerName.trim() || 'إدارة الفرع',
+          capacity: Number(bCapacity) || 100,
+          establishedDate: new Date().toISOString().slice(0, 10),
+          notes: bNotes.trim(),
+          active: true
+        })
+      );
 
-    setIsAddBranchOpen(false);
-    setBName('');
-    setBCity('');
-    setBAddress('');
-    setBPhone('');
-    setBManagerName('');
-    setBCapacity(100);
-    setBNotes('');
-    showNotice('تمت إضافة الفرع المدرسي الجديد بنجاح وإدراجه في النظام المركزي.');
+      setIsAddBranchOpen(false);
+      setBName('');
+      setBCity('');
+      setBAddress('');
+      setBPhone('');
+      setBManagerName('');
+      setBCapacity(100);
+      setBNotes('');
+      showNotice('تمت إضافة الفرع المدرسي الجديد بنجاح وإدراجه في النظام المركزي.');
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
-  const handleUpdateBranch = (e: React.FormEvent) => {
+  const handleUpdateBranch = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!editingBranch || !editingBranch.name.trim()) return;
+    if (!editingBranch || !editingBranch.name.trim() || isSubmitting) return;
 
-    updateBranch(editingBranch.id, {
-      name: editingBranch.name.trim(),
-      city: editingBranch.city?.trim(),
-      address: editingBranch.address.trim(),
-      phone: editingBranch.phone.trim(),
-      managerName: editingBranch.managerName?.trim(),
-      capacity: Number(editingBranch.capacity) || 100,
-      notes: editingBranch.notes?.trim()
-    });
+    setIsSubmitting(true);
+    try {
+      await Promise.resolve(
+        updateBranch(editingBranch.id, {
+          name: editingBranch.name.trim(),
+          city: editingBranch.city?.trim(),
+          address: editingBranch.address.trim(),
+          phone: editingBranch.phone.trim(),
+          managerName: editingBranch.managerName?.trim(),
+          capacity: Number(editingBranch.capacity) || 100,
+          notes: editingBranch.notes?.trim()
+        })
+      );
 
-    setEditingBranch(null);
-    showNotice('تم تحديث بيانات الفرع بنجاح.');
+      setEditingBranch(null);
+      showNotice('تم تحديث بيانات الفرع بنجاح.');
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   // =========================================================================
@@ -150,21 +367,28 @@ export const BranchesView: React.FC<BranchesViewProps> = ({ onNavigateToStats })
     setIsAddTeacherOpen(true);
   };
 
-  const handleCreateTeacher = (e: React.FormEvent) => {
+  const handleCreateTeacher = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!tFullName.trim()) return;
+    if (!tFullName.trim() || isSubmitting) return;
 
-    addTeacher({
-      fullName: tFullName.trim(),
-      phone: tPhone.trim(),
-      branchId: tBranchId || branches[0]?.id || 'b1',
-      departmentIds: tDeptIds.length > 0 ? tDeptIds : ['tahfeez'],
-      active: tActive,
-      notes: tNotes.trim()
-    });
+    setIsSubmitting(true);
+    try {
+      await Promise.resolve(
+        addTeacher({
+          fullName: tFullName.trim(),
+          phone: tPhone.trim(),
+          branchId: tBranchId || branches[0]?.id || 'b1',
+          departmentIds: tDeptIds.length > 0 ? tDeptIds : ['tahfeez'],
+          active: tActive,
+          notes: tNotes.trim()
+        })
+      );
 
-    setIsAddTeacherOpen(false);
-    showNotice(`تمت إضافة المعلم/المحفظ الشيخ (${tFullName.trim()}) بنجاح.`);
+      setIsAddTeacherOpen(false);
+      showNotice(`تمت إضافة المعلم/المحفظ الشيخ (${tFullName.trim()}) بنجاح.`);
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   const handleOpenEditTeacher = (teacher: Teacher) => {
@@ -177,21 +401,28 @@ export const BranchesView: React.FC<BranchesViewProps> = ({ onNavigateToStats })
     setTActive(teacher.active);
   };
 
-  const handleUpdateTeacher = (e: React.FormEvent) => {
+  const handleUpdateTeacher = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!editingTeacher || !tFullName.trim()) return;
+    if (!editingTeacher || !tFullName.trim() || isSubmitting) return;
 
-    updateTeacher(editingTeacher.id, {
-      fullName: tFullName.trim(),
-      phone: tPhone.trim(),
-      branchId: tBranchId,
-      departmentIds: tDeptIds.length > 0 ? tDeptIds : ['tahfeez'],
-      active: tActive,
-      notes: tNotes.trim()
-    });
+    setIsSubmitting(true);
+    try {
+      await Promise.resolve(
+        updateTeacher(editingTeacher.id, {
+          fullName: tFullName.trim(),
+          phone: tPhone.trim(),
+          branchId: tBranchId,
+          departmentIds: tDeptIds.length > 0 ? tDeptIds : ['tahfeez'],
+          active: tActive,
+          notes: tNotes.trim()
+        })
+      );
 
-    setEditingTeacher(null);
-    showNotice(`تم تحديث بيانات المعلم (${tFullName.trim()}) بنجاح.`);
+      setEditingTeacher(null);
+      showNotice(`تم تحديث بيانات المعلم (${tFullName.trim()}) بنجاح.`);
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   const handleDeleteTeacher = (id: string, name: string) => {
@@ -249,25 +480,32 @@ export const BranchesView: React.FC<BranchesViewProps> = ({ onNavigateToStats })
     setIsAddGroupOpen(true);
   };
 
-  const handleCreateGroup = (e: React.FormEvent) => {
+  const handleCreateGroup = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!gName.trim() || !gTeacherId) return;
+    if (!gName.trim() || !gTeacherId || isSubmitting) return;
 
-    addGroup({
-      name: gName.trim(),
-      departmentId: gDeptId || 'tahfeez',
-      branchId: gBranchId || branches[0]?.id || 'b1',
-      teacherId: gTeacherId,
-      days: gDays.length > 0 ? gDays : ['السبت'],
-      startTime: gStartTime || '15:30',
-      endTime: gEndTime || '17:30',
-      capacity: Number(gCapacity) || 20,
-      year: gYear.trim() || '2026-2027',
-      active: gActive
-    });
+    setIsSubmitting(true);
+    try {
+      await Promise.resolve(
+        addGroup({
+          name: gName.trim(),
+          departmentId: gDeptId || 'tahfeez',
+          branchId: gBranchId || branches[0]?.id || 'b1',
+          teacherId: gTeacherId,
+          days: gDays.length > 0 ? gDays : ['السبت'],
+          startTime: gStartTime || '15:30',
+          endTime: gEndTime || '17:30',
+          capacity: Number(gCapacity) || 20,
+          year: gYear.trim() || '2026-2027',
+          active: gActive
+        })
+      );
 
-    setIsAddGroupOpen(false);
-    showNotice(`تمت إضافة الحلقة القرآنية (${gName.trim()}) بنجاح.`);
+      setIsAddGroupOpen(false);
+      showNotice(`تمت إضافة الحلقة القرآنية (${gName.trim()}) بنجاح.`);
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   const handleOpenEditGroup = (group: Group) => {
@@ -284,25 +522,32 @@ export const BranchesView: React.FC<BranchesViewProps> = ({ onNavigateToStats })
     setGActive(group.active);
   };
 
-  const handleUpdateGroup = (e: React.FormEvent) => {
+  const handleUpdateGroup = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!editingGroup || !gName.trim() || !gTeacherId) return;
+    if (!editingGroup || !gName.trim() || !gTeacherId || isSubmitting) return;
 
-    updateGroup(editingGroup.id, {
-      name: gName.trim(),
-      departmentId: gDeptId,
-      branchId: gBranchId,
-      teacherId: gTeacherId,
-      days: gDays.length > 0 ? gDays : ['السبت'],
-      startTime: gStartTime,
-      endTime: gEndTime,
-      capacity: Number(gCapacity) || 20,
-      year: gYear.trim() || '2026-2027',
-      active: gActive
-    });
+    setIsSubmitting(true);
+    try {
+      await Promise.resolve(
+        updateGroup(editingGroup.id, {
+          name: gName.trim(),
+          departmentId: gDeptId,
+          branchId: gBranchId,
+          teacherId: gTeacherId,
+          days: gDays.length > 0 ? gDays : ['السبت'],
+          startTime: gStartTime,
+          endTime: gEndTime,
+          capacity: Number(gCapacity) || 20,
+          year: gYear.trim() || '2026-2027',
+          active: gActive
+        })
+      );
 
-    setEditingGroup(null);
-    showNotice(`تم تحديث بيانات الحلقة القرآنية (${gName.trim()}) بنجاح.`);
+      setEditingGroup(null);
+      showNotice(`تم تحديث بيانات الحلقة القرآنية (${gName.trim()}) بنجاح.`);
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   const handleDeleteGroup = (id: string, name: string) => {
@@ -324,7 +569,7 @@ export const BranchesView: React.FC<BranchesViewProps> = ({ onNavigateToStats })
     }, 4500);
   };
 
-  // تجميع أعداد الطلاب المنتظمين لكل حلقة مرة واحدة لتسريع الأداء مع الأعداد الكبيرة
+  // تجميع أعداد الطلاب المنتظمين لكل حلقة مرة واحدة لتسريع الأداء
   const groupStudentCountMap = useMemo(() => {
     const map = new Map<string, number>();
     for (let i = 0; i < students.length; i++) {
@@ -354,7 +599,7 @@ export const BranchesView: React.FC<BranchesViewProps> = ({ onNavigateToStats })
 
   const activeBranchName = selectedBranchId === 'all'
     ? 'كل الفروع'
-    : (branches.find(b => b.id === selectedBranchId)?.name || 'الفرع المحدد');
+    : (branchesMap.get(selectedBranchId)?.name || 'الفرع المحدد');
 
   const activeBranchTeachers = useMemo(() => {
     return selectedBranchId === 'all' ? teachers : teachers.filter(t => t.branchId === selectedBranchId);
@@ -371,17 +616,18 @@ export const BranchesView: React.FC<BranchesViewProps> = ({ onNavigateToStats })
   }, [students, selectedBranchId]);
 
   const filteredTeachers = useMemo(() => {
+    const qNorm = normalizeArabicText(searchQuery);
+    const rawQ = searchQuery.trim();
     return teachers.filter(t => {
       if (filterBranchId !== 'all' && t.branchId !== filterBranchId) return false;
       if (selectedBranchId !== 'all' && t.branchId !== selectedBranchId) return false;
       if (filterStatus === 'active' && !t.active) return false;
       if (filterStatus === 'inactive' && t.active) return false;
       if (filterDeptId !== 'all' && (!t.departmentIds || !t.departmentIds.includes(filterDeptId))) return false;
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase().trim();
-        const matchesName = t.fullName.toLowerCase().includes(q);
-        const matchesPhone = (t.phone || '').toLowerCase().includes(q);
-        const matchesNotes = (t.notes || '').toLowerCase().includes(q);
+      if (rawQ) {
+        const matchesName = normalizeArabicText(t.fullName).includes(qNorm);
+        const matchesPhone = (t.phone || '').includes(rawQ);
+        const matchesNotes = normalizeArabicText(t.notes || '').includes(qNorm);
         if (!matchesName && !matchesPhone && !matchesNotes) return false;
       }
       return true;
@@ -389,22 +635,24 @@ export const BranchesView: React.FC<BranchesViewProps> = ({ onNavigateToStats })
   }, [teachers, filterBranchId, selectedBranchId, filterStatus, filterDeptId, searchQuery]);
 
   const filteredGroups = useMemo(() => {
+    const qNorm = normalizeArabicText(searchQuery);
     return groups.filter(g => {
       if (filterBranchId !== 'all' && g.branchId !== filterBranchId) return false;
       if (selectedBranchId !== 'all' && g.branchId !== selectedBranchId) return false;
       if (filterDeptId !== 'all' && g.departmentId !== filterDeptId) return false;
       if (filterStatus === 'active' && !g.active) return false;
       if (filterStatus === 'inactive' && g.active) return false;
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase().trim();
-        const matchesName = g.name.toLowerCase().includes(q);
-        const teacher = teachers.find(t => t.id === g.teacherId);
-        const matchesTeacher = teacher?.fullName.toLowerCase().includes(q);
+      if (qNorm) {
+        const matchesName = normalizeArabicText(g.name).includes(qNorm);
+        const teacher = teachersMap.get(g.teacherId);
+        const matchesTeacher = teacher ? normalizeArabicText(teacher.fullName).includes(qNorm) : false;
         if (!matchesName && !matchesTeacher) return false;
       }
       return true;
     });
-  }, [groups, filterBranchId, selectedBranchId, filterDeptId, filterStatus, searchQuery, teachers]);
+  }, [groups, filterBranchId, selectedBranchId, filterDeptId, filterStatus, searchQuery, teachersMap]);
+
+  const isTimeRangeInvalid = gStartTime && gEndTime && gStartTime >= gEndTime;
 
   return (
     <div className="space-y-4 sm:space-y-6 w-full max-w-full overflow-x-clip">
@@ -514,7 +762,7 @@ export const BranchesView: React.FC<BranchesViewProps> = ({ onNavigateToStats })
           {selectedBranchId !== 'all' && (
             <div className="flex items-center justify-between sm:justify-start gap-2 text-xs bg-amber-50 text-amber-900 border border-amber-200 px-3 py-1.5 rounded-xl font-bold">
               <span className="truncate">
-                الفرع النشط: <strong className="text-[#4A2F18]">{branches.find(b => b.id === selectedBranchId)?.name}</strong>
+                الفرع النشط: <strong className="text-[#4A2F18]">{branchesMap.get(selectedBranchId)?.name}</strong>
               </span>
               <button
                 onClick={() => setSelectedBranchId('all')}
@@ -635,7 +883,7 @@ export const BranchesView: React.FC<BranchesViewProps> = ({ onNavigateToStats })
                         </div>
                         <div className="flex items-center gap-2">
                           <Phone className="w-3.5 h-3.5 text-[#8C6D53] shrink-0" />
-                          <span className="tabular-nums dir-ltr">{branch.phone}</span>
+                          <span dir="ltr" className="tabular-nums">{branch.phone}</span>
                         </div>
                       </div>
 
@@ -820,7 +1068,7 @@ export const BranchesView: React.FC<BranchesViewProps> = ({ onNavigateToStats })
               <div className="flex items-center gap-1.5 bg-[#FBF8F5] px-3 py-1.5 rounded-xl border border-[#E8DCCF] flex-1 sm:flex-initial">
                 <select
                   value={filterStatus}
-                  onChange={(e) => setFilterStatus(e.target.value as any)}
+                  onChange={(e) => setFilterStatus(e.target.value as 'all' | 'active' | 'inactive')}
                   className="bg-transparent text-xs font-semibold focus:outline-none cursor-pointer w-full"
                 >
                   <option value="all">كل الحالات</option>
@@ -865,7 +1113,7 @@ export const BranchesView: React.FC<BranchesViewProps> = ({ onNavigateToStats })
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
               {filteredTeachers.map(teacher => {
-                const branch = branches.find(b => b.id === teacher.branchId);
+                const branch = branchesMap.get(teacher.branchId);
                 const assignedGroups = groups.filter(g => g.teacherId === teacher.id);
                 const assignedActiveStudentCount = assignedGroups.reduce(
                   (sum, g) => sum + (groupStudentCountMap.get(g.id) || 0),
@@ -905,7 +1153,7 @@ export const BranchesView: React.FC<BranchesViewProps> = ({ onNavigateToStats })
                         <div className="flex items-center justify-between text-[11px] p-2 bg-[#FBF8F5] rounded-xl border border-[#E8DCCF]/60">
                           <div className="flex items-center gap-1.5 text-[#6D4C3D]">
                             <Phone className="w-3.5 h-3.5 text-[#8C6D53]" />
-                            <span className="tabular-nums font-mono">{teacher.phone || 'غير مسجل'}</span>
+                            <span dir="ltr" className="tabular-nums font-mono">{teacher.phone || 'غير مسجل'}</span>
                           </div>
                           {teacher.phone && (
                             <a
@@ -1092,7 +1340,7 @@ export const BranchesView: React.FC<BranchesViewProps> = ({ onNavigateToStats })
               <div className="flex items-center gap-1.5 bg-[#FBF8F5] px-3 py-1.5 rounded-xl border border-[#E8DCCF] flex-1 sm:flex-initial">
                 <select
                   value={filterStatus}
-                  onChange={(e) => setFilterStatus(e.target.value as any)}
+                  onChange={(e) => setFilterStatus(e.target.value as 'all' | 'active' | 'inactive')}
                   className="bg-transparent text-xs font-semibold focus:outline-none cursor-pointer w-full"
                 >
                   <option value="all">كل الحالات</option>
@@ -1137,8 +1385,8 @@ export const BranchesView: React.FC<BranchesViewProps> = ({ onNavigateToStats })
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5">
               {filteredGroups.map(group => {
-                const branch = branches.find(b => b.id === group.branchId);
-                const teacher = teachers.find(t => t.id === group.teacherId);
+                const branch = branchesMap.get(group.branchId);
+                const teacher = teachersMap.get(group.teacherId);
                 const isTahfeez = group.departmentId === 'tahfeez';
                 
                 const studentCount = groupStudentCountMap.get(group.id) || 0;
@@ -1215,7 +1463,12 @@ export const BranchesView: React.FC<BranchesViewProps> = ({ onNavigateToStats })
                           </div>
                           <div className="flex items-center gap-2">
                             <Clock className="w-3.5 h-3.5 text-[#8C6D53] shrink-0" />
-                            <span>المواعيد: <strong className="text-[#4A2F18] font-mono tabular-nums">{group.startTime} — {group.endTime}</strong></span>
+                            <span>
+                              المواعيد (12 ساعة):{' '}
+                              <strong className="text-[#4A2F18] tabular-nums">
+                                {formatTime12h(group.startTime)} — {formatTime12h(group.endTime)}
+                              </strong>
+                            </span>
                           </div>
                         </div>
 
@@ -1295,7 +1548,7 @@ export const BranchesView: React.FC<BranchesViewProps> = ({ onNavigateToStats })
         </div>
       )}
 
-      {/* MODALS SECTION - بدون backdrop-blur لتسريع الأداء على الموبايل */}
+      {/* MODALS SECTION */}
       {isAddBranchOpen && (
         <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
           <div className="bg-white w-full max-w-lg rounded-2xl border border-[#E8DCCF] shadow-xl overflow-hidden flex flex-col max-h-[90vh] my-auto">
@@ -1399,9 +1652,10 @@ export const BranchesView: React.FC<BranchesViewProps> = ({ onNavigateToStats })
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 bg-[#4A2F18] hover:bg-[#382312] text-white rounded-xl font-bold shadow-xs cursor-pointer"
+                  disabled={isSubmitting}
+                  className="px-5 py-2 bg-[#4A2F18] hover:bg-[#382312] text-white rounded-xl font-bold shadow-xs cursor-pointer disabled:opacity-60"
                 >
-                  حفظ الفرع الجديد
+                  {isSubmitting ? 'جارٍ الحفظ...' : 'حفظ الفرع الجديد'}
                 </button>
               </div>
             </form>
@@ -1507,9 +1761,10 @@ export const BranchesView: React.FC<BranchesViewProps> = ({ onNavigateToStats })
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 bg-[#4A2F18] hover:bg-[#382312] text-white rounded-xl font-bold shadow-xs cursor-pointer"
+                  disabled={isSubmitting}
+                  className="px-5 py-2 bg-[#4A2F18] hover:bg-[#382312] text-white rounded-xl font-bold shadow-xs cursor-pointer disabled:opacity-60"
                 >
-                  حفظ التعديلات
+                  {isSubmitting ? 'جارٍ الحفظ...' : 'حفظ التعديلات'}
                 </button>
               </div>
             </form>
@@ -1645,9 +1900,10 @@ export const BranchesView: React.FC<BranchesViewProps> = ({ onNavigateToStats })
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 bg-[#4A2F18] hover:bg-[#382312] text-white rounded-xl font-bold shadow-xs cursor-pointer"
+                  disabled={isSubmitting}
+                  className="px-5 py-2 bg-[#4A2F18] hover:bg-[#382312] text-white rounded-xl font-bold shadow-xs cursor-pointer disabled:opacity-60"
                 >
-                  {editingTeacher ? 'حفظ تعديلات المعلم' : 'إضافة المعلم الآن'}
+                  {isSubmitting ? 'جارٍ الحفظ...' : (editingTeacher ? 'حفظ تعديلات المعلم' : 'إضافة المعلم الآن')}
                 </button>
               </div>
             </form>
@@ -1813,25 +2069,16 @@ export const BranchesView: React.FC<BranchesViewProps> = ({ onNavigateToStats })
                 </div>
               </div>
 
+              {/* 12-Hour Custom Time Pickers & Capacity */}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
-                  <label className="block text-xs font-bold text-[#4A2F18] mb-1">وقت البدء</label>
-                  <input
-                    type="time"
-                    value={gStartTime}
-                    onChange={(e) => setGStartTime(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-[#E8DCCF] bg-[#FBF8F5] font-mono text-xs focus:outline-none"
-                  />
+                  <label className="block text-xs font-bold text-[#4A2F18] mb-1">وقت البدء (12 ساعة)</label>
+                  <TimePicker12h value={gStartTime} onChange={setGStartTime} />
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold text-[#4A2F18] mb-1">وقت الانتهاء</label>
-                  <input
-                    type="time"
-                    value={gEndTime}
-                    onChange={(e) => setGEndTime(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-[#E8DCCF] bg-[#FBF8F5] font-mono text-xs focus:outline-none"
-                  />
+                  <label className="block text-xs font-bold text-[#4A2F18] mb-1">وقت الانتهاء (12 ساعة)</label>
+                  <TimePicker12h value={gEndTime} onChange={setGEndTime} />
                 </div>
 
                 <div>
@@ -1842,10 +2089,16 @@ export const BranchesView: React.FC<BranchesViewProps> = ({ onNavigateToStats })
                     max="100"
                     value={gCapacity}
                     onChange={(e) => setGCapacity(Number(e.target.value))}
-                    className="w-full px-3 py-2 rounded-xl border border-[#E8DCCF] bg-[#FBF8F5] font-bold text-xs"
+                    className="w-full px-3 py-2 rounded-xl border border-[#E8DCCF] bg-[#FBF8F5] font-bold text-xs tabular-nums"
                   />
                 </div>
               </div>
+
+              {isTimeRangeInvalid && (
+                <div className="p-2.5 bg-amber-50 border border-amber-200 rounded-xl text-[11px] font-bold text-amber-900">
+                  تنبيه: وقت الانتهاء ({formatTime12h(gEndTime)}) يسبق أو يساوي وقت البدء ({formatTime12h(gStartTime)}). يرجى مراجعة الفترة (ص / م).
+                </div>
+              )}
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
@@ -1881,10 +2134,10 @@ export const BranchesView: React.FC<BranchesViewProps> = ({ onNavigateToStats })
                 </button>
                 <button
                   type="submit"
-                  disabled={modalAvailableTeachers.length === 0}
+                  disabled={modalAvailableTeachers.length === 0 || isSubmitting}
                   className="px-5 py-2 bg-[#4A2F18] hover:bg-[#382312] text-white rounded-xl font-bold shadow-xs cursor-pointer disabled:opacity-50"
                 >
-                  {editingGroup ? 'حفظ تعديلات الحلقة' : 'إضافة الحلقة الآن'}
+                  {isSubmitting ? 'جارٍ الحفظ...' : (editingGroup ? 'حفظ تعديلات الحلقة' : 'إضافة الحلقة الآن')}
                 </button>
               </div>
             </form>
@@ -1901,7 +2154,7 @@ export const BranchesView: React.FC<BranchesViewProps> = ({ onNavigateToStats })
                 <div className="min-w-0">
                   <h3 className="text-sm font-bold truncate">الطلاب المنتظمون في: {viewingGroupStudents.name}</h3>
                   <span className="text-[11px] text-[#D8C3AE] block truncate">
-                    {branches.find(b => b.id === viewingGroupStudents.branchId)?.name} • المحفظ: {teachers.find(t => t.id === viewingGroupStudents.teacherId)?.fullName || 'غير محدد'}
+                    {branchesMap.get(viewingGroupStudents.branchId)?.name} • المحفظ: {teachersMap.get(viewingGroupStudents.teacherId)?.fullName || 'غير محدد'}
                   </span>
                 </div>
               </div>
@@ -1943,7 +2196,7 @@ export const BranchesView: React.FC<BranchesViewProps> = ({ onNavigateToStats })
                         <span className="col-span-1 text-center text-[11px] font-mono text-[#8C6D53]">{idx + 1}</span>
                         <div className="col-span-5 font-bold text-[#4A2F18] truncate pl-1">{st.fullName}</div>
                         <span className="col-span-3 text-[11px] text-[#6D4C3D] truncate">{st.grade}</span>
-                        <span className="col-span-3 text-left font-mono text-[11px] text-[#4A2F18] dir-ltr">
+                        <span dir="ltr" className="col-span-3 text-left font-mono text-[11px] text-[#4A2F18]">
                           {st.guardianPhone}
                         </span>
                       </div>
