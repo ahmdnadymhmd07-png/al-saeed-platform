@@ -1,6 +1,6 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
-import { AttendanceStatus, Student } from '../types';
+import { AttendanceStatus, Student, Group, Teacher, StudentAttendanceRecord } from '../types';
 import { SearchableSelect, SearchableSelectOption } from './StudentsView';
 import { 
   Check, 
@@ -24,7 +24,6 @@ interface StudentAttendanceViewProps {
   onNavigateToWhatsApp?: () => void;
 }
 
-// دالة مساعدة لتطبيع النص العربي لتسهيل البحث (أ/إ/آ -> ا، ى -> ي، ة -> ه)
 const normalizeArabicSearch = (text: string): string => {
   return String(text || '')
     .toLowerCase()
@@ -36,13 +35,12 @@ const normalizeArabicSearch = (text: string): string => {
     .trim();
 };
 
-// دالة مساعدة للتحقق هل المجموعة تنعقد في التاريخ المحدد أم لا
 const checkGroupMatchesDate = (daysInput: string[] | string | undefined, dateStr: string): boolean => {
   if (!daysInput) return true;
   const [y, m, d] = dateStr.split('-').map(Number);
   if (!y || !m || !d) return true;
   const dateObj = new Date(y, m - 1, d);
-  const dayIndex = dateObj.getDay(); // 0 = الأحد ... 6 = السبت
+  const dayIndex = dateObj.getDay();
 
   const arabicDays = ['الاحد', 'الاثنين', 'الثلاثاء', 'الاربعاء', 'الخميس', 'الجمعة', 'السبت'];
   const englishShort = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
@@ -84,9 +82,7 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ on
   const [filterByDay, setFilterByDay] = useState<boolean>(true);
   const [selectedGroupId, setSelectedGroupId] = useState<string>('');
   
-  // بحث داخل الحلقة الحالية
   const [studentSearchQuery, setStudentSearchQuery] = useState<string>('');
-  // بحث عام على مستوى كل الطلاب (غير مقيد بمجموعة)
   const [globalStudentSearch, setGlobalStudentSearch] = useState<string>('');
    
   const [attendanceSheet, setAttendanceSheet] = useState<Record<string, { 
@@ -100,6 +96,60 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ on
 
   const level1Threshold = settings?.absenceThresholds?.level1 || 6;
 
+  // فهارس O(1) للوصول السريع للطلاب والحلقات والمعلمين
+  const studentsByIdMap = useMemo(() => {
+    const map = new Map<string, Student>();
+    for (let i = 0; i < students.length; i++) {
+      map.set(students[i].id, students[i]);
+    }
+    return map;
+  }, [students]);
+
+  const groupsByIdMap = useMemo(() => {
+    const map = new Map<string, Group>();
+    for (let i = 0; i < groups.length; i++) {
+      map.set(groups[i].id, groups[i]);
+    }
+    return map;
+  }, [groups]);
+
+  const teachersByIdMap = useMemo(() => {
+    const map = new Map<string, Teacher>();
+    for (let i = 0; i < teachers.length; i++) {
+      map.set(teachers[i].id, teachers[i]);
+    }
+    return map;
+  }, [teachers]);
+
+  // تجميع الطلاب المنتظمين حسب الحلقة مرة واحدة بدل تكرار الفلترة آلاف المرات
+  const activeStudentsByTahfeezGroup = useMemo(() => {
+    const map = new Map<string, Student[]>();
+    for (let i = 0; i < students.length; i++) {
+      const s = students[i];
+      if (s.status !== 'active' || !s.tahfeezGroupId) continue;
+      if (!map.has(s.tahfeezGroupId)) map.set(s.tahfeezGroupId, []);
+      map.get(s.tahfeezGroupId)!.push(s);
+    }
+    return map;
+  }, [students]);
+
+  const activeStudentsByTarbawiGroup = useMemo(() => {
+    const map = new Map<string, Student[]>();
+    for (let i = 0; i < students.length; i++) {
+      const s = students[i];
+      if (s.status !== 'active' || !s.tarbawiGroupId) continue;
+      if (!map.has(s.tarbawiGroupId)) map.set(s.tarbawiGroupId, []);
+      map.get(s.tarbawiGroupId)!.push(s);
+    }
+    return map;
+  }, [students]);
+
+  const getActiveStudentsForGroup = React.useCallback((group: Group): Student[] => {
+    if (group.departmentId === 'tahfeez') return activeStudentsByTahfeezGroup.get(group.id) || [];
+    if (group.departmentId === 'tarbawi') return activeStudentsByTarbawiGroup.get(group.id) || [];
+    return [];
+  }, [activeStudentsByTahfeezGroup, activeStudentsByTarbawiGroup]);
+
   const selectedDayArabicName = useMemo(() => {
     const [y, m, d] = selectedDate.split('-').map(Number);
     if (!y || !m || !d) return '';
@@ -108,33 +158,26 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ on
     return dayNames[dateObj.getDay()];
   }, [selectedDate]);
 
-  // دالة مساعدة لجلب الطلاب المنتظمين فقط في مجموعة معينة
-  const getActiveStudentsForGroup = React.useCallback((group: typeof groups[number]) => {
-    return students.filter(s => {
-      if (s.status !== 'active') return false;
-      if (group.departmentId === 'tahfeez') return s.tahfeezGroupId === group.id;
-      if (group.departmentId === 'tarbawi') return s.tarbawiGroupId === group.id;
-      return false;
-    });
-  }, [students]);
-
-  // نتائج البحث العام (غير مقيد بمجموعة — يبحث في كل الطلاب المنتظمين في الفرع/المنصة)
+  // نتائج البحث العام (غير مقيد بمجموعة)
   const globalSearchResults = useMemo(() => {
     const q = normalizeArabicSearch(globalStudentSearch);
     if (q.length < 2) return [];
-    return students
-      .filter(s => {
-        if (s.status !== 'active') return false;
-        if (selectedBranchId !== 'all' && s.branchId !== selectedBranchId) return false;
-        const nameNorm = normalizeArabicSearch(s.fullName);
-        const phone = String(s.guardianPhone || '').trim();
-        const gradeNorm = normalizeArabicSearch(s.grade || '');
-        return nameNorm.includes(q) || phone.includes(q) || gradeNorm.includes(q);
-      })
-      .slice(0, 12);
+    const results: Student[] = [];
+    for (let i = 0; i < students.length; i++) {
+      const s = students[i];
+      if (s.status !== 'active') continue;
+      if (selectedBranchId !== 'all' && s.branchId !== selectedBranchId) continue;
+      const nameNorm = normalizeArabicSearch(s.fullName);
+      const phone = String(s.guardianPhone || '').trim();
+      const gradeNorm = normalizeArabicSearch(s.grade || '');
+      if (nameNorm.includes(q) || phone.includes(q) || gradeNorm.includes(q)) {
+        results.push(s);
+        if (results.length >= 12) break;
+      }
+    }
+    return results;
   }, [students, globalStudentSearch, selectedBranchId]);
 
-  // إظهار المجموعات النشطة التي تحتوي على طلاب منتظمين (active) فقط
   const availableGroups = useMemo(() => {
     return groups.filter(g => {
       if (g.active === false) return false;
@@ -147,7 +190,7 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ on
 
   const groupSelectOptions: SearchableSelectOption[] = useMemo(() => {
     return availableGroups.map((g) => {
-      const teacherName = teachers.find((t) => t.id === g.teacherId)?.fullName;
+      const teacherName = teachersByIdMap.get(g.teacherId)?.fullName;
       const activeCount = getActiveStudentsForGroup(g).length;
       return {
         value: g.id,
@@ -157,21 +200,28 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ on
           : `${g.days.join('، ')} (${activeCount} منتظم)`
       };
     });
-  }, [availableGroups, teachers, getActiveStudentsForGroup]);
+  }, [availableGroups, teachersByIdMap, getActiveStudentsForGroup]);
 
   const activeGroup = useMemo(() => {
     return availableGroups.find(g => g.id === selectedGroupId) || availableGroups[0];
   }, [availableGroups, selectedGroupId]);
 
-  const activeTeacher = teachers.find(t => t.id === activeGroup?.teacherId);
+  const activeTeacher = activeGroup ? teachersByIdMap.get(activeGroup.teacherId) : undefined;
 
-  // طلاب المجموعة المنتظمون فقط
   const groupStudents = useMemo(() => {
     if (!activeGroup) return [];
     return getActiveStudentsForGroup(activeGroup);
   }, [activeGroup, getActiveStudentsForGroup]);
 
-  // تصفية طلاب الحلقة المعروضين بناءً على شريط البحث الداخلي
+  // خريطة أرقام الطلاب داخل الحلقة O(1)
+  const studentIndexMap = useMemo(() => {
+    const map = new Map<string, number>();
+    for (let i = 0; i < groupStudents.length; i++) {
+      map.set(groupStudents[i].id, i + 1);
+    }
+    return map;
+  }, [groupStudents]);
+
   const filteredGroupStudents = useMemo(() => {
     const q = normalizeArabicSearch(studentSearchQuery);
     if (!q) return groupStudents;
@@ -183,17 +233,28 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ on
     });
   }, [groupStudents, studentSearchQuery]);
 
-  // شريط الملخص اللحظي للحلقة الحالية (حاضر / غائب / بعذر)
+  // فهرسة سجلات الحضور للتاريخ والقسم المختارين فقط لسرعة الوصول O(1)
+  const attendanceForSelectedDateMap = useMemo(() => {
+    const map = new Map<string, StudentAttendanceRecord>();
+    for (let i = 0; i < studentAttendance.length; i++) {
+      const rec = studentAttendance[i];
+      if (rec.date === selectedDate && rec.departmentId === selectedDeptId) {
+        map.set(rec.studentId, rec);
+      }
+    }
+    return map;
+  }, [studentAttendance, selectedDate, selectedDeptId]);
+
   const liveSummary = useMemo(() => {
     let present = 0;
     let absent = 0;
     let excused = 0;
-    groupStudents.forEach(s => {
-      const st = attendanceSheet[s.id]?.status || 'present';
+    for (let i = 0; i < groupStudents.length; i++) {
+      const st = attendanceSheet[groupStudents[i].id]?.status || 'present';
       if (st === 'absent') absent++;
       else if (st === 'excused') excused++;
       else present++;
-    });
+    }
     return {
       total: groupStudents.length,
       present,
@@ -202,43 +263,38 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ on
     };
   }, [groupStudents, attendanceSheet]);
 
-  React.useEffect(() => {
+  useEffect(() => {
     setStudentSearchQuery('');
   }, [activeGroup?.id, selectedDeptId]);
 
-  React.useEffect(() => {
+  // تهيئة ورقة التحضير عند تغيير الحلقة أو التاريخ فقط
+  useEffect(() => {
     if (!activeGroup) return;
     const initialMap: Record<string, { 
       status: AttendanceStatus; 
       excuseReason?: string; 
     }> = {};
      
-    groupStudents.forEach(s => {
-      const existing = studentAttendance.find(a => 
-        a.studentId === s.id && 
-        a.departmentId === activeGroup.departmentId && 
-        a.date === selectedDate
-      );
+    for (let i = 0; i < groupStudents.length; i++) {
+      const s = groupStudents[i];
+      const existing = attendanceForSelectedDateMap.get(s.id);
       if (existing) {
         initialMap[s.id] = { 
           status: existing.status, 
           excuseReason: existing.excuseReason
         };
       } else {
-        initialMap[s.id] = { 
-          status: 'present'
-        };
+        initialMap[s.id] = { status: 'present' };
       }
-    });
+    }
     setAttendanceSheet(initialMap);
-  }, [activeGroup, selectedDate, groupStudents, studentAttendance]);
+  }, [activeGroup?.id, selectedDate, groupStudents, attendanceForSelectedDateMap]);
 
   const isScheduledDay = useMemo(() => {
     if (!activeGroup) return true;
     return checkGroupMatchesDate(activeGroup.days, selectedDate);
   }, [activeGroup, selectedDate]);
 
-  // حفظ فوري وتلقائي لطالب واحد عند الضغط على حاضر / غائب / غائب بعذر
   const persistSingleStudentStatus = (
     studentObj: Student,
     status: AttendanceStatus,
@@ -283,7 +339,7 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ on
     status: AttendanceStatus,
     overrideTarget?: { departmentId: string; groupId: string }
   ) => {
-    const targetStudent = students.find(s => s.id === studentId);
+    const targetStudent = studentsByIdMap.get(studentId);
     if (!targetStudent) return;
 
     if (status === 'excused') {
@@ -305,7 +361,7 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ on
 
   const handleConfirmExcuse = () => {
     if (!activeExcuseStudentId) return;
-    const targetStudent = students.find(s => s.id === activeExcuseStudentId);
+    const targetStudent = studentsByIdMap.get(activeExcuseStudentId);
     const finalReason = tempExcuseReason.trim() || 'عذر قهري';
 
     setAttendanceSheet(prev => ({
@@ -330,14 +386,26 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ on
     setActiveExcuseOverrideGroup(null);
   };
 
+  // تحديث وحفظ الكل حاضر مباشرة
   const handleMarkAllPresent = () => {
+    if (!activeGroup || groupStudents.length === 0) return;
+
     const updated: Record<string, { status: AttendanceStatus; excuseReason?: string }> = {};
-    groupStudents.forEach(s => {
-      updated[s.id] = { 
-        status: 'present'
+    const records = groupStudents.map(s => {
+      updated[s.id] = { status: 'present' };
+      return {
+        studentId: s.id,
+        departmentId: activeGroup.departmentId,
+        groupId: activeGroup.id,
+        date: selectedDate,
+        status: 'present' as AttendanceStatus,
+        excuseReason: undefined
       };
     });
+
     setAttendanceSheet(updated);
+    saveStudentAttendanceBatch(records);
+    setSaveSuccessNotice(`تم تسجيل وحفظ حضور جميع طلاب الحلقة (${groupStudents.length} طالب) بنجاح!`);
   };
 
   const handleSaveAttendance = () => {
@@ -359,7 +427,6 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ on
     setSaveSuccessNotice('تم حفظ تحضير الحلقة بالكامل بنجاح! احتسبت النقاط وحُدث عداد الغياب.');
   };
 
-  // الانتقال المباشر لحلقة الطالب عند اختياره من البحث العام
   const handleJumpToStudentGroup = (student: Student) => {
     const targetGroupId =
       selectedDeptId === 'tarbawi' ? student.tarbawiGroupId : student.tahfeezGroupId;
@@ -370,7 +437,6 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ on
     setGlobalStudentSearch('');
   };
 
-  // دالة عرض شارة الاقتراب من الاستدعاء (4 أو 5 غيابات)
   const renderNearRecallBadge = (absenceCount: number, isBanned: boolean) => {
     if (isBanned || absenceCount >= level1Threshold) return null;
     const remainingToRecall = level1Threshold - absenceCount;
@@ -502,7 +568,7 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ on
 
         </div>
 
-        {/* Global Student Search Bar (Across ALL Groups) */}
+        {/* Global Student Search Bar */}
         <div className="pt-3 border-t border-[#E8DCCF]">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-1.5">
             <label className="flex items-center gap-1.5 text-xs font-bold text-[#4A2F18]">
@@ -537,7 +603,6 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ on
             )}
           </div>
 
-          {/* Global Search Instant Results Drawer */}
           {globalStudentSearch.trim().length >= 2 && (
             <div className="mt-2 bg-[#FAF6F0] border border-[#D8C3AE] rounded-xl divide-y divide-[#E8DCCF] max-h-80 overflow-y-auto shadow-sm">
               {globalSearchResults.length === 0 ? (
@@ -548,13 +613,8 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ on
                 globalSearchResults.map((stu) => {
                   const targetGrpId =
                     selectedDeptId === 'tarbawi' ? stu.tarbawiGroupId : stu.tahfeezGroupId;
-                  const targetGrp = groups.find(g => g.id === targetGrpId);
-                  const existingRec = studentAttendance.find(
-                    a =>
-                      a.studentId === stu.id &&
-                      a.departmentId === selectedDeptId &&
-                      a.date === selectedDate
-                  );
+                  const targetGrp = targetGrpId ? groupsByIdMap.get(targetGrpId) : undefined;
+                  const existingRec = attendanceForSelectedDateMap.get(stu.id);
                   const currentSt: AttendanceStatus =
                     attendanceSheet[stu.id]?.status || existingRec?.status || 'present';
                   const absCount = getStudentAbsenceCountThisMonth(stu.id);
@@ -691,7 +751,7 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ on
 
       </div>
 
-      {/* Save Feedback strip (appears immediately on single click OR batch save) */}
+      {/* Save Feedback strip */}
       {saveSuccessNotice && (
         <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
           <div className="flex items-center gap-2 text-emerald-800 font-bold">
@@ -713,7 +773,6 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ on
       {/* Student Attendance List */}
       <div className="bg-[#FFFFFF] rounded-2xl border border-[#E8DCCF] overflow-hidden shadow-2xs">
         
-        {/* List Header + Live Summary Counters + Group Search */}
         <div className="p-4 bg-[#F6EEE4] border-b border-[#E8DCCF] flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div>
             <h3 className="text-xs font-bold text-[#4A2F18]">قائمة الطلاب المنتظمين للتحضير الفوري</h3>
@@ -723,7 +782,6 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ on
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
-            {/* Live Summary Pill Strip */}
             {activeGroup && groupStudents.length > 0 && (
               <div className="flex items-center gap-1.5 bg-white px-2.5 py-1 rounded-xl border border-[#E8DCCF] text-[11px] font-extrabold tabular-nums">
                 <span className="text-[#4A2F18] px-1.5">الإجمالي: {liveSummary.total}</span>
@@ -740,7 +798,6 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ on
               </div>
             )}
 
-            {/* In-Group Student Search */}
             {activeGroup && groupStudents.length > 0 && (
               <div className="relative w-full sm:w-64">
                 <Search className="w-3.5 h-3.5 text-[#8C6D53] absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -819,7 +876,7 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ on
             </div>
           ) : (
             filteredGroupStudents.map((student) => {
-              const originalIndex = groupStudents.findIndex(s => s.id === student.id);
+              const studentNumber = studentIndexMap.get(student.id) || 1;
               const currentStatus = attendanceSheet[student.id]?.status || 'present';
               const excuseReason = attendanceSheet[student.id]?.excuseReason;
               const absenceCount = getStudentAbsenceCountThisMonth(student.id);
@@ -840,7 +897,7 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ on
                   
                   <div className="flex items-center gap-3">
                     <span className="w-6 h-6 rounded-full bg-[#F6EEE4] text-[#4A2F18] font-bold text-[11px] flex items-center justify-center shrink-0 tabular-nums">
-                      {originalIndex + 1}
+                      {studentNumber}
                     </span>
                     <div>
                       <div className="flex flex-wrap items-center gap-2">
@@ -872,7 +929,7 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ on
                     </div>
                   </div>
 
-                  {/* 3-State Interactive Action Buttons (Auto-saves immediately on click) */}
+                  {/* 3-State Interactive Action Buttons */}
                   <div className="flex items-center gap-1.5 shrink-0">
                     <button
                       type="button"
