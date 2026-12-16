@@ -86,7 +86,6 @@ export const Navigation: React.FC<NavigationProps> = ({ activeTab, setActiveTab 
   }, [currentUser, activeTab, visibleNavItems, canUserAccessModule, setActiveTab]);
 
   useEffect(() => {
-    // تشغيل التمرير التلقائي على شاشات الكمبيوتر فقط لمنع تجميد لمس الموبايل
     if (window.innerWidth >= 768 && activeBtnRef.current) {
       activeBtnRef.current.scrollIntoView({
         behavior: 'smooth',
@@ -138,14 +137,14 @@ export const Navigation: React.FC<NavigationProps> = ({ activeTab, setActiveTab 
       </nav>
 
       {/* =================================================================== */}
-      {/* MOBILE FIXED BOTTOM BAR (md:hidden) - خفيف وبدون Blur               */}
+      {/* MOBILE FIXED BOTTOM BAR (md:hidden)                                 */}
       {/* =================================================================== */}
       <nav
         aria-label="شريط التنقل السريع للهاتف"
-        className="no-print md:hidden fixed bottom-0 inset-x-0 z-40 bg-[#FFFFFF] border-t border-[#E8DCCF] shadow-[0_-2px_10px_rgba(74,47,24,0.08)]"
+        className="no-print md:hidden fixed bottom-0 left-0 right-0 w-full z-40 bg-[#FFFFFF] border-t border-[#E8DCCF] shadow-[0_-2px_10px_rgba(74,47,24,0.08)]"
         style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
       >
-        <div className="grid grid-cols-5 items-stretch h-16 px-1">
+        <div className="grid grid-cols-5 items-stretch h-16 px-1 w-full">
           {mobilePrimaryItems.map(item => {
             const Icon = item.icon;
             const isActive = activeTab === item.id && !isMoreDrawerOpen;
@@ -158,7 +157,7 @@ export const Navigation: React.FC<NavigationProps> = ({ activeTab, setActiveTab 
                   setIsMoreDrawerOpen(false);
                   setActiveTab(item.id);
                 }}
-                className={`flex flex-col items-center justify-center gap-1 px-1 cursor-pointer relative ${
+                className={`flex flex-col items-center justify-center gap-1 px-1 cursor-pointer relative min-w-0 ${
                   isActive ? 'text-[#4A2F18]' : 'text-[#8C6D53]'
                 }`}
               >
@@ -183,7 +182,7 @@ export const Navigation: React.FC<NavigationProps> = ({ activeTab, setActiveTab 
             <button
               type="button"
               onClick={() => setIsMoreDrawerOpen(prev => !prev)}
-              className={`flex flex-col items-center justify-center gap-1 px-1 cursor-pointer relative ${
+              className={`flex flex-col items-center justify-center gap-1 px-1 cursor-pointer relative min-w-0 ${
                 isMoreDrawerOpen || isActiveInOverflow ? 'text-[#4A2F18]' : 'text-[#8C6D53]'
               }`}
             >
@@ -210,7 +209,7 @@ export const Navigation: React.FC<NavigationProps> = ({ activeTab, setActiveTab 
       {/* =================================================================== */}
       {isMoreDrawerOpen && (
         <div
-          className="no-print md:hidden fixed inset-0 z-30 bg-black/50 flex items-end"
+          className="no-print md:hidden fixed inset-0 w-full h-full z-30 bg-black/50 flex items-end"
           onClick={() => setIsMoreDrawerOpen(false)}
         >
           <div
