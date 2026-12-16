@@ -86,7 +86,8 @@ export const Navigation: React.FC<NavigationProps> = ({ activeTab, setActiveTab 
   }, [currentUser, activeTab, visibleNavItems, canUserAccessModule, setActiveTab]);
 
   useEffect(() => {
-    if (activeBtnRef.current) {
+    // تشغيل التمرير التلقائي على شاشات الكمبيوتر فقط لمنع تجميد لمس الموبايل
+    if (window.innerWidth >= 768 && activeBtnRef.current) {
       activeBtnRef.current.scrollIntoView({
         behavior: 'smooth',
         block: 'nearest',
@@ -119,7 +120,7 @@ export const Navigation: React.FC<NavigationProps> = ({ activeTab, setActiveTab 
                 type="button"
                 aria-current={isActive ? 'page' : undefined}
                 onClick={() => setActiveTab(item.id)}
-                className={`relative flex items-center gap-2 px-3.5 py-2 text-xs font-bold rounded-xl transition-all duration-200 cursor-pointer whitespace-nowrap shrink-0 ${
+                className={`relative flex items-center gap-2 px-3.5 py-2 text-xs font-bold rounded-xl transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                   isActive
                     ? 'bg-gradient-to-l from-[#361E10] to-[#4A2F18] text-[#FFFFFF] shadow-sm ring-1 ring-[#D4AF37]/60'
                     : 'text-[#6D4C3D] hover:bg-[#F6EEE4] hover:text-[#4A2F18]'
@@ -137,11 +138,11 @@ export const Navigation: React.FC<NavigationProps> = ({ activeTab, setActiveTab 
       </nav>
 
       {/* =================================================================== */}
-      {/* MOBILE FIXED BOTTOM BAR (md:hidden)                                 */}
+      {/* MOBILE FIXED BOTTOM BAR (md:hidden) - خفيف وبدون Blur               */}
       {/* =================================================================== */}
       <nav
         aria-label="شريط التنقل السريع للهاتف"
-        className="no-print md:hidden fixed bottom-0 inset-x-0 z-40 bg-[#FFFFFF]/95 backdrop-blur-md border-t border-[#E8DCCF] shadow-[0_-4px_16px_rgba(74,47,24,0.08)]"
+        className="no-print md:hidden fixed bottom-0 inset-x-0 z-40 bg-[#FFFFFF] border-t border-[#E8DCCF] shadow-[0_-2px_10px_rgba(74,47,24,0.08)]"
         style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
       >
         <div className="grid grid-cols-5 items-stretch h-16 px-1">
@@ -157,7 +158,7 @@ export const Navigation: React.FC<NavigationProps> = ({ activeTab, setActiveTab 
                   setIsMoreDrawerOpen(false);
                   setActiveTab(item.id);
                 }}
-                className={`flex flex-col items-center justify-center gap-1 px-1 transition-colors cursor-pointer relative ${
+                className={`flex flex-col items-center justify-center gap-1 px-1 cursor-pointer relative ${
                   isActive ? 'text-[#4A2F18]' : 'text-[#8C6D53]'
                 }`}
               >
@@ -165,8 +166,8 @@ export const Navigation: React.FC<NavigationProps> = ({ activeTab, setActiveTab 
                   <span className="absolute top-0 inset-x-3 h-0.5 rounded-b-full bg-[#D4AF37]" />
                 )}
                 <div
-                  className={`p-1.5 rounded-xl transition-all ${
-                    isActive ? 'bg-[#4A2F18] text-[#D4AF37] shadow-2xs' : ''
+                  className={`p-1.5 rounded-xl ${
+                    isActive ? 'bg-[#4A2F18] text-[#D4AF37]' : ''
                   }`}
                 >
                   <Icon className="w-4 h-4" />
@@ -182,7 +183,7 @@ export const Navigation: React.FC<NavigationProps> = ({ activeTab, setActiveTab 
             <button
               type="button"
               onClick={() => setIsMoreDrawerOpen(prev => !prev)}
-              className={`flex flex-col items-center justify-center gap-1 px-1 transition-colors cursor-pointer relative ${
+              className={`flex flex-col items-center justify-center gap-1 px-1 cursor-pointer relative ${
                 isMoreDrawerOpen || isActiveInOverflow ? 'text-[#4A2F18]' : 'text-[#8C6D53]'
               }`}
             >
@@ -190,8 +191,8 @@ export const Navigation: React.FC<NavigationProps> = ({ activeTab, setActiveTab 
                 <span className="absolute top-0 inset-x-3 h-0.5 rounded-b-full bg-[#D4AF37]" />
               )}
               <div
-                className={`p-1.5 rounded-xl transition-all ${
-                  isMoreDrawerOpen || isActiveInOverflow ? 'bg-[#4A2F18] text-[#D4AF37] shadow-2xs' : ''
+                className={`p-1.5 rounded-xl ${
+                  isMoreDrawerOpen || isActiveInOverflow ? 'bg-[#4A2F18] text-[#D4AF37]' : ''
                 }`}
               >
                 {isMoreDrawerOpen ? <X className="w-4 h-4" /> : <LayoutGrid className="w-4 h-4" />}
@@ -209,7 +210,7 @@ export const Navigation: React.FC<NavigationProps> = ({ activeTab, setActiveTab 
       {/* =================================================================== */}
       {isMoreDrawerOpen && (
         <div
-          className="no-print md:hidden fixed inset-0 z-30 bg-black/50 backdrop-blur-2xs flex items-end"
+          className="no-print md:hidden fixed inset-0 z-30 bg-black/50 flex items-end"
           onClick={() => setIsMoreDrawerOpen(false)}
         >
           <div
@@ -240,10 +241,10 @@ export const Navigation: React.FC<NavigationProps> = ({ activeTab, setActiveTab 
                       setActiveTab(item.id);
                       setIsMoreDrawerOpen(false);
                     }}
-                    className={`flex flex-col items-center justify-center gap-1.5 p-3 rounded-2xl border text-center transition cursor-pointer ${
+                    className={`flex flex-col items-center justify-center gap-1.5 p-3 rounded-2xl border text-center cursor-pointer ${
                       isActive
-                        ? 'bg-[#4A2F18] text-white border-[#4A2F18] shadow-xs'
-                        : 'bg-[#FBF8F5] text-[#4A2F18] border-[#E8DCCF] hover:bg-[#F6EEE4]'
+                        ? 'bg-[#4A2F18] text-white border-[#4A2F18]'
+                        : 'bg-[#FBF8F5] text-[#4A2F18] border-[#E8DCCF]'
                     }`}
                   >
                     <Icon className={`w-5 h-5 ${isActive ? 'text-[#D4AF37]' : 'text-[#8C6D53]'}`} />
