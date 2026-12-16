@@ -8,6 +8,8 @@
   html {
     font-family: 'Cairo', 'Tajawal', system-ui, -apple-system, sans-serif;
     font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    overflow-x: clip;
+    max-width: 100%;
     scroll-behavior: auto;
     -webkit-overflow-scrolling: touch;
   }
@@ -15,9 +17,8 @@
   body {
     font-family: 'Cairo', 'Tajawal', system-ui, -apple-system, sans-serif;
     font-feature-settings: "cv02", "cv03", "cv04", "cv11";
-    overflow-x: hidden;
-    overflow-y: auto;
-    touch-action: pan-y;
+    overflow-x: clip;
+    max-width: 100%;
     min-height: 100dvh;
     background-color: #FBF8F5;
   }
@@ -58,7 +59,7 @@
   input[type="password"],
   input[type="search"] {
     min-height: 40px;
-    font-size: 16px; /* يمنع زووم المتصفح التلقائي المزعج عند الكتابة */
+    font-size: 16px;
   }
 
   input[type="checkbox"],
