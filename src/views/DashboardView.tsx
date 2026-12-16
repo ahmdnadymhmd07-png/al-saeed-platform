@@ -99,10 +99,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
 
     switch (timePeriod) {
       case 'this_week': {
-        // بداية الأسبوع (السبت)
+        // بداية الأسبوع (السبت) ونهايته (الجمعة)
         const dayOfWeek = now.getDay(); // 0=الأحد, 6=السبت
         const diffToSaturday = dayOfWeek === 6 ? 0 : dayOfWeek + 1;
         start.setDate(now.getDate() - diffToSaturday);
+        end = new Date(start);
+        end.setDate(start.getDate() + 6);
         break;
       }
       case 'this_month': {
@@ -166,16 +168,28 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
       : students.filter(s => s.branchId === selectedBranchId);
   }, [students, selectedBranchId]);
 
+  const activeStudents = useMemo(
+    () => branchStudents.filter(s => s.status === 'active'),
+    [branchStudents]
+  );
+
+  const droppedStudents = useMemo(
+    () => branchStudents.filter(s => s.status === 'dropped'),
+    [branchStudents]
+  );
+
   const branchTeachers = useMemo(() => {
-    return selectedBranchId === 'all' 
-      ? teachers 
-      : teachers.filter(t => t.branchId === selectedBranchId);
+    return teachers.filter(t => 
+      (selectedBranchId === 'all' || t.branchId === selectedBranchId) &&
+      t.active !== false
+    );
   }, [teachers, selectedBranchId]);
 
   const branchGroups = useMemo(() => {
-    return selectedBranchId === 'all' 
-      ? groups 
-      : groups.filter(g => g.branchId === selectedBranchId);
+    return groups.filter(g => 
+      (selectedBranchId === 'all' || g.branchId === selectedBranchId) &&
+      g.active !== false
+    );
   }, [groups, selectedBranchId]);
 
   // فلترة المستحقات والمبيعات والحضور بالفرع + الفترة الزمنية الحقيقية
@@ -223,33 +237,31 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
   const totalDiscountsGiven = filteredDues.reduce((sum, d) => sum + (d.orphanDiscount + d.siblingDiscount), 0);
   const collectionPercentage = totalDue > 0 ? Math.round((totalCollected / totalDue) * 100) : 100;
 
-  // Discipline and Bans
+  // Discipline and Bans (تُحسب للطلاب المنتظمين فقط حتى لا يظهر المنقطع في كشف البوابة)
   const bannedStudents = useMemo(() => {
-    return branchStudents.filter(s => checkStudentBan(s.id).isBanned);
-  }, [branchStudents, checkStudentBan]);
+    return activeStudents.filter(s => checkStudentBan(s.id).isBanned);
+  }, [activeStudents, checkStudentBan]);
 
-  const droppedStudents = branchStudents.filter(s => s.status === 'dropped');
-  const activeStudents = branchStudents.filter(s => s.status === 'active');
+  // Stage distribution (تُحسب على الطلاب المنتظمين فعلياً)
+  const primaryStudents = activeStudents.filter(s => s.stage === 'primary' || s.stage === 'kg').length;
+  const prepStudents = activeStudents.filter(s => s.stage === 'prep').length;
+  const secondaryStudents = activeStudents.filter(s => s.stage === 'secondary' || s.stage === 'secondary_up' || s.stage === 'university').length;
 
-  // Stage distribution
-  const primaryStudents = branchStudents.filter(s => s.stage === 'primary' || s.stage === 'kg').length;
-  const prepStudents = branchStudents.filter(s => s.stage === 'prep').length;
-  const secondaryStudents = branchStudents.filter(s => s.stage === 'secondary' || s.stage === 'secondary_up' || s.stage === 'university').length;
-
-  // Department distribution
-  const tahfeezCount = branchStudents.filter(s => s.tahfeezGroupId).length;
-  const tarbawiCount = branchStudents.filter(s => s.tarbawiGroupId).length;
+  // Department distribution (تُحسب على الطلاب المنتظمين فعلياً)
+  const tahfeezCount = activeStudents.filter(s => s.tahfeezGroupId).length;
+  const tarbawiCount = activeStudents.filter(s => s.tarbawiGroupId).length;
 
   // Multi-branch Comparative Statistics Array
   const branchesStats = useMemo(() => {
     return branches.map(b => {
       const bStudents = students.filter(s => s.branchId === b.id);
       const bActiveStudents = bStudents.filter(s => s.status === 'active');
-      const bTeachers = teachers.filter(t => t.branchId === b.id);
-      const bGroups = groups.filter(g => g.branchId === b.id);
+      const bDroppedStudents = bStudents.filter(s => s.status === 'dropped');
+      const bTeachers = teachers.filter(t => t.branchId === b.id && t.active !== false);
+      const bGroups = groups.filter(g => g.branchId === b.id && g.active !== false);
       const bDues = dues.filter(d => d.branchId === b.id && isMonthInRange(d.month));
       const bSales = sales.filter(s => s.branchId === b.id && isDateInRange(s.date));
-      const bBanned = bStudents.filter(s => checkStudentBan(s.id).isBanned);
+      const bBanned = bActiveStudents.filter(s => checkStudentBan(s.id).isBanned);
       
       const bCollected = bDues.reduce((sum, d) => sum + d.paidAmount, 0);
       const bSalesRevenue = bSales.reduce((sum, s) => sum + s.total, 0);
@@ -269,6 +281,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
         branch: b,
         studentsCount: bStudents.length,
         activeStudentsCount: bActiveStudents.length,
+        droppedStudentsCount: bDroppedStudents.length,
         teachersCount: bTeachers.length,
         groupsCount: bGroups.length,
         collected: bCollected,
@@ -479,22 +492,22 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
       {/* KPI Cards Strip */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
         
-        {/* Total Students */}
+        {/* Active & Dropped Students */}
         <div className="bg-[#FFFFFF] p-4 rounded-xl border border-[#E8DCCF] shadow-2xs flex flex-col justify-between">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-[#8C6D53]">إجمالي الطلاب المقيدين</span>
+            <span className="text-xs font-bold text-[#8C6D53]">الطلاب المنتظمون حالياً</span>
             <div className="w-8 h-8 rounded-lg bg-[#F6EEE4] flex items-center justify-center text-[#4A2F18]">
               <Users className="w-4 h-4" />
             </div>
           </div>
           <div className="mt-3 flex items-baseline gap-2">
-            <span className="text-2xl font-black text-[#4A2F18] tabular-nums">{branchStudents.length}</span>
-            <span className="text-[11px] text-[#8C6D53]">طالباً</span>
+            <span className="text-2xl font-black text-[#4A2F18] tabular-nums">{activeStudents.length.toLocaleString()}</span>
+            <span className="text-[11px] font-bold text-emerald-700">طالباً منتظماً</span>
           </div>
-          <div className="mt-1 text-[11px] text-emerald-700 font-bold flex items-center gap-1">
-            <span>{activeStudents.length} منتظم</span>
+          <div className="mt-1 text-[11px] text-[#8C6D53] flex flex-wrap items-center gap-1">
+            <span className="text-amber-700 font-bold">{droppedStudents.length.toLocaleString()} منقطع</span>
             <span>•</span>
-            <span className="text-amber-700">{droppedStudents.length} منقطع</span>
+            <span>إجمالي المقيدين: <strong className="text-[#4A2F18] tabular-nums">{branchStudents.length.toLocaleString()}</strong></span>
           </div>
         </div>
 
@@ -714,15 +727,15 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
           {/* Bottom Charts Grid */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             
-            {/* Chart 3: Branch Student Distribution */}
+            {/* Chart 3: Branch Active Student Distribution */}
             <div className="bg-[#FFFFFF] p-5 rounded-2xl border border-[#E8DCCF] shadow-2xs space-y-4">
               <div className="flex items-center justify-between">
                 <div>
                   <h3 className="text-sm font-bold text-[#4A2F18] flex items-center gap-2">
                     <Building2 className="w-4 h-4 text-[#8C6D53]" />
-                    <span>توزيع الطلاب ونسب إشغال السعة عبر الفروع</span>
+                    <span>توزيع الطلاب المنتظمين ونسب إشغال السعة عبر الفروع</span>
                   </h3>
-                  <p className="text-[11px] text-[#8C6D53]">مقارنة عدد المنتظمين مقابل الطاقة الاستيعابية لكل فرع</p>
+                  <p className="text-[11px] text-[#8C6D53]">مقارنة عدد المنتظمين حالياً مقابل الطاقة الاستيعابية لكل فرع</p>
                 </div>
                 <span className="text-xs font-bold text-[#8C6D53]">
                   {branches.length} فروع مفعلة
@@ -731,8 +744,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
 
               <div className="h-52 w-full flex items-end gap-3 pt-6 pb-2 px-3 border border-[#F6EEE4] rounded-xl bg-[#FDFBF9]">
                 {branchesStats.map(stat => {
-                  const maxRef = Math.max(...branchesStats.map(s => s.studentsCount), 100);
-                  const heightPct = Math.min(100, Math.max(15, Math.round((stat.studentsCount / maxRef) * 100)));
+                  const maxRef = Math.max(...branchesStats.map(s => s.activeStudentsCount), 100);
+                  const heightPct = Math.min(100, Math.max(15, Math.round((stat.activeStudentsCount / maxRef) * 100)));
                   const isSelected = selectedBranchId === stat.branch.id;
 
                   return (
@@ -741,8 +754,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
                       onClick={() => setSelectedBranchId(stat.branch.id)}
                       className="flex-1 flex flex-col items-center gap-1.5 h-full justify-end cursor-pointer group"
                     >
-                      <span className="text-[10px] font-bold text-[#4A2F18] opacity-0 group-hover:opacity-100 transition tabular-nums bg-white px-1 rounded shadow-xs border border-gray-200">
-                        {stat.studentsCount} طالب ({stat.occupancy}% إشغال منتظم)
+                      <span className="text-[10px] font-bold text-[#4A2F18] opacity-0 group-hover:opacity-100 transition tabular-nums bg-white px-1.5 py-0.5 rounded shadow-xs border border-gray-200 whitespace-nowrap">
+                        {stat.activeStudentsCount} منتظم ({stat.occupancy}% إشغال)
                       </span>
                       <div className="w-full bg-[#E8DCCF]/50 rounded-t-lg h-full flex items-end overflow-hidden">
                         <div 
@@ -775,7 +788,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
               </div>
             </div>
 
-            {/* Chart 4: Educational Stage & Quranic Department Breakdown */}
+            {/* Chart 4: Educational Stage & Quranic Department Breakdown (Active Students) */}
             <div className="bg-[#FFFFFF] p-5 rounded-2xl border border-[#E8DCCF] shadow-2xs space-y-4 flex flex-col justify-between">
               <div>
                 <div className="flex items-center justify-between">
@@ -784,10 +797,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
                       <BookOpen className="w-4 h-4 text-[#B9895B]" />
                       <span>التوزيع القرآني والمراحل التعليمية</span>
                     </h3>
-                    <p className="text-[11px] text-[#8C6D53]">أقسام التحفيظ واللقاء التربوي والمراحل الدراسية</p>
+                    <p className="text-[11px] text-[#8C6D53]">توزيع الطلاب المنتظمين على الأقسام والمراحل الدراسية</p>
                   </div>
                   <span className="text-xs font-bold text-[#8C6D53] tabular-nums">
-                    {branchStudents.length} طالب
+                    {activeStudents.length} طالب منتظم
                   </span>
                 </div>
 
@@ -796,11 +809,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
                     <span className="text-xs font-bold text-[#4A2F18] block">قسم التحفيظ القرآني</span>
                     <div className="mt-1 flex items-baseline gap-1.5">
                       <span className="text-xl font-black text-[#4A2F18] tabular-nums">{tahfeezCount}</span>
-                      <span className="text-[10px] text-[#8C6D53]">طالب مسجل</span>
+                      <span className="text-[10px] text-[#8C6D53]">طالب منتظم</span>
                     </div>
                     <div className="w-full bg-white h-1.5 rounded-full mt-2 overflow-hidden">
                       <div 
-                        style={{ width: `${Math.round((tahfeezCount / (branchStudents.length || 1)) * 100)}%` }} 
+                        style={{ width: `${Math.round((tahfeezCount / (activeStudents.length || 1)) * 100)}%` }} 
                         className="bg-[#4A2F18] h-full rounded-full" 
                       />
                     </div>
@@ -810,11 +823,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
                     <span className="text-xs font-bold text-[#4A2F18] block">لقاء الجمعة التربوي</span>
                     <div className="mt-1 flex items-baseline gap-1.5">
                       <span className="text-xl font-black text-[#4A2F18] tabular-nums">{tarbawiCount}</span>
-                      <span className="text-[10px] text-[#8C6D53]">طالب مسجل</span>
+                      <span className="text-[10px] text-[#8C6D53]">طالب منتظم</span>
                     </div>
                     <div className="w-full bg-white h-1.5 rounded-full mt-2 overflow-hidden">
                       <div 
-                        style={{ width: `${Math.round((tarbawiCount / (branchStudents.length || 1)) * 100)}%` }} 
+                        style={{ width: `${Math.round((tarbawiCount / (activeStudents.length || 1)) * 100)}%` }} 
                         className="bg-[#B9895B] h-full rounded-full" 
                       />
                     </div>
@@ -827,11 +840,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
                   <div>
                     <div className="flex justify-between text-xs font-bold text-[#4A2F18] mb-0.5">
                       <span>الحضانة والمرحلة الابتدائية</span>
-                      <span className="tabular-nums">{primaryStudents} طالب ({Math.round((primaryStudents / (branchStudents.length || 1)) * 100)}%)</span>
+                      <span className="tabular-nums">{primaryStudents} طالب ({Math.round((primaryStudents / (activeStudents.length || 1)) * 100)}%)</span>
                     </div>
                     <div className="w-full bg-[#F6EEE4] h-2 rounded-full overflow-hidden">
                       <div 
-                        style={{ width: `${Math.round((primaryStudents / (branchStudents.length || 1)) * 100)}%` }} 
+                        style={{ width: `${Math.round((primaryStudents / (activeStudents.length || 1)) * 100)}%` }} 
                         className="bg-emerald-600 h-full rounded-full" 
                       />
                     </div>
@@ -840,11 +853,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
                   <div>
                     <div className="flex justify-between text-xs font-bold text-[#4A2F18] mb-0.5">
                       <span>المرحلة الإعدادية</span>
-                      <span className="tabular-nums">{prepStudents} طالب ({Math.round((prepStudents / (branchStudents.length || 1)) * 100)}%)</span>
+                      <span className="tabular-nums">{prepStudents} طالب ({Math.round((prepStudents / (activeStudents.length || 1)) * 100)}%)</span>
                     </div>
                     <div className="w-full bg-[#F6EEE4] h-2 rounded-full overflow-hidden">
                       <div 
-                        style={{ width: `${Math.round((prepStudents / (branchStudents.length || 1)) * 100)}%` }} 
+                        style={{ width: `${Math.round((prepStudents / (activeStudents.length || 1)) * 100)}%` }} 
                         className="bg-blue-600 h-full rounded-full" 
                       />
                     </div>
@@ -853,11 +866,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
                   <div>
                     <div className="flex justify-between text-xs font-bold text-[#4A2F18] mb-0.5">
                       <span>المرحلة الثانوية فما فوق</span>
-                      <span className="tabular-nums">{secondaryStudents} طالب ({Math.round((secondaryStudents / (branchStudents.length || 1)) * 100)}%)</span>
+                      <span className="tabular-nums">{secondaryStudents} طالب ({Math.round((secondaryStudents / (activeStudents.length || 1)) * 100)}%)</span>
                     </div>
                     <div className="w-full bg-[#F6EEE4] h-2 rounded-full overflow-hidden">
                       <div 
-                        style={{ width: `${Math.round((secondaryStudents / (branchStudents.length || 1)) * 100)}%` }} 
+                        style={{ width: `${Math.round((secondaryStudents / (activeStudents.length || 1)) * 100)}%` }} 
                         className="bg-purple-600 h-full rounded-full" 
                       />
                     </div>
@@ -904,8 +917,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
                     <strong className="text-[#4A2F18] tabular-nums">{branchTeachers.length} معلماً</strong>
                   </div>
                   <div className="flex justify-between">
-                    <span>متوسط طلاب الحلقة:</span>
-                    <strong className="text-[#4A2F18] tabular-nums">{Math.round(branchStudents.length / (branchGroups.length || 1))} طلاب</strong>
+                    <span>متوسط المنتظمين بالحلقة:</span>
+                    <strong className="text-[#4A2F18] tabular-nums">{Math.round(activeStudents.length / (branchGroups.length || 1))} طلاب</strong>
                   </div>
                 </div>
               </div>
@@ -974,7 +987,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
                 <tr className="bg-[#F6EEE4] text-[#4A2F18] font-bold border-b border-[#E8DCCF]">
                   <th className="py-2.5 px-3">الفرع</th>
                   <th className="py-2.5 px-3">المدينة والمسؤول</th>
-                  <th className="py-2.5 px-3 text-center">الطلاب</th>
+                  <th className="py-2.5 px-3 text-center">المنتظمون</th>
                   <th className="py-2.5 px-3 text-center">المعلمون</th>
                   <th className="py-2.5 px-3 text-center">الحلقات</th>
                   <th className="py-2.5 px-3">نسبة الحضور</th>
@@ -1000,8 +1013,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
                       <span>{stat.branch.city || 'المنيا'}</span>
                       <span className="block text-[10px]">({stat.branch.managerName || '—'})</span>
                     </td>
-                    <td className="py-3 px-3 text-center tabular-nums font-bold text-[#4A2F18]">
-                      {stat.studentsCount}
+                    <td className="py-3 px-3 text-center tabular-nums">
+                      <span className="font-bold text-[#4A2F18]">{stat.activeStudentsCount}</span>
+                      {stat.droppedStudentsCount > 0 && (
+                        <span className="block text-[10px] text-amber-700 font-normal">
+                          +{stat.droppedStudentsCount} منقطع
+                        </span>
+                      )}
                     </td>
                     <td className="py-3 px-3 text-center tabular-nums text-[#8C6D53]">
                       {stat.teachersCount}
