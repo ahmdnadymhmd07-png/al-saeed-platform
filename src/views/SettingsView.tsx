@@ -420,7 +420,7 @@ export const SettingsView: React.FC = () => {
     <div className="space-y-6">
       
       {/* Top Banner */}
-      <div className="bg-[#FFFFFF] p-5 rounded-2xl border border-[#E8DCCF] shadow-2xs space-y-4">
+      <div className="bg-[#FFFFFF] p-4 sm:p-5 rounded-2xl border border-[#E8DCCF] shadow-2xs space-y-4">
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
           <div>
             <h2 className="text-base font-bold text-[#4A2F18]">إعدادات النظام، الصلاحيات وقالب التقارير</h2>
@@ -429,12 +429,12 @@ export const SettingsView: React.FC = () => {
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-1 bg-[#F6EEE4] p-1 rounded-xl text-xs font-bold">
+          <div className="flex items-center sm:flex-wrap gap-1.5 bg-[#F6EEE4] p-1.5 rounded-xl text-xs font-bold overflow-x-auto w-full sm:w-auto max-w-full">
             {isAdmin && (
               <button
                 type="button"
                 onClick={() => setActiveTab('users')}
-                className={`px-3 py-1.5 rounded-lg transition cursor-pointer flex items-center gap-1.5 ${
+                className={`px-3 py-1.5 rounded-lg transition cursor-pointer flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
                   activeTab === 'users' ? 'bg-[#4A2F18] text-white shadow-xs' : 'text-[#6D4C3D] hover:text-[#4A2F18]'
                 }`}
               >
@@ -447,7 +447,7 @@ export const SettingsView: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setActiveTab('database')}
-                className={`px-3 py-1.5 rounded-lg transition cursor-pointer flex items-center gap-1.5 ${
+                className={`px-3 py-1.5 rounded-lg transition cursor-pointer flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
                   activeTab === 'database' ? 'bg-[#4A2F18] text-white shadow-xs' : 'text-[#6D4C3D] hover:text-[#4A2F18]'
                 }`}
                 title="إدارة قاعدة بيانات Supabase (خاص بصاحب النظام)"
@@ -461,7 +461,7 @@ export const SettingsView: React.FC = () => {
             <button
               type="button"
               onClick={() => setActiveTab('report_template')}
-              className={`px-3 py-1.5 rounded-lg transition cursor-pointer flex items-center gap-1.5 ${
+              className={`px-3 py-1.5 rounded-lg transition cursor-pointer flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
                 activeTab === 'report_template' ? 'bg-[#4A2F18] text-white shadow-xs' : 'text-[#6D4C3D] hover:text-[#4A2F18]'
               }`}
             >
@@ -472,7 +472,7 @@ export const SettingsView: React.FC = () => {
             <button
               type="button"
               onClick={() => setActiveTab('discipline_rules')}
-              className={`px-3 py-1.5 rounded-lg transition cursor-pointer flex items-center gap-1.5 ${
+              className={`px-3 py-1.5 rounded-lg transition cursor-pointer flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
                 activeTab === 'discipline_rules' ? 'bg-[#4A2F18] text-white shadow-xs' : 'text-[#6D4C3D] hover:text-[#4A2F18]'
               }`}
             >
@@ -483,7 +483,7 @@ export const SettingsView: React.FC = () => {
             <button
               type="button"
               onClick={() => setActiveTab('general')}
-              className={`px-3 py-1.5 rounded-lg transition cursor-pointer ${
+              className={`px-3 py-1.5 rounded-lg transition cursor-pointer whitespace-nowrap shrink-0 ${
                 activeTab === 'general' ? 'bg-[#4A2F18] text-white shadow-xs' : 'text-[#6D4C3D] hover:text-[#4A2F18]'
               }`}
             >
@@ -493,7 +493,7 @@ export const SettingsView: React.FC = () => {
             <button
               type="button"
               onClick={() => setActiveTab('fees')}
-              className={`px-3 py-1.5 rounded-lg transition cursor-pointer ${
+              className={`px-3 py-1.5 rounded-lg transition cursor-pointer whitespace-nowrap shrink-0 ${
                 activeTab === 'fees' ? 'bg-[#4A2F18] text-white shadow-xs' : 'text-[#6D4C3D] hover:text-[#4A2F18]'
               }`}
             >
@@ -503,7 +503,7 @@ export const SettingsView: React.FC = () => {
             <button
               type="button"
               onClick={() => setActiveTab('templates')}
-              className={`px-3 py-1.5 rounded-lg transition cursor-pointer ${
+              className={`px-3 py-1.5 rounded-lg transition cursor-pointer whitespace-nowrap shrink-0 ${
                 activeTab === 'templates' ? 'bg-[#4A2F18] text-white shadow-xs' : 'text-[#6D4C3D] hover:text-[#4A2F18]'
               }`}
             >
@@ -514,7 +514,7 @@ export const SettingsView: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setActiveTab('audit')}
-                className={`px-3 py-1.5 rounded-lg transition cursor-pointer ${
+                className={`px-3 py-1.5 rounded-lg transition cursor-pointer whitespace-nowrap shrink-0 ${
                   activeTab === 'audit' ? 'bg-[#4A2F18] text-white shadow-xs' : 'text-[#6D4C3D] hover:text-[#4A2F18]'
                 }`}
               >
@@ -526,7 +526,7 @@ export const SettingsView: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setActiveTab('backup')}
-                className={`px-3 py-1.5 rounded-lg transition cursor-pointer ${
+                className={`px-3 py-1.5 rounded-lg transition cursor-pointer whitespace-nowrap shrink-0 ${
                   activeTab === 'backup' ? 'bg-[#4A2F18] text-white shadow-xs' : 'text-[#6D4C3D] hover:text-[#4A2F18]'
                 }`}
               >
