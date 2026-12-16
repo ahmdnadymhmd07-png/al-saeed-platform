@@ -23,7 +23,8 @@ import {
   Copy,
   Check,
   ShieldAlert,
-  KeyRound
+  KeyRound,
+  Search
 } from 'lucide-react';
 
 import { getSupabaseDetails, testSupabaseConnection } from '../lib/supabase';
@@ -85,7 +86,7 @@ export const SettingsView: React.FC = () => {
 
   // الصلاحية الإدارية الكاملة
   const isAdmin = currentUser?.role === 'admin';
-  // صاحب النظام / المدير التقني الرئيسي (للتبويبات التقنية الحساسة جداً مثل Supabase وتفريغ البيانات)
+  // صاحب النظام / المدير التقني الرئيسي
   const isPrimaryTechAdmin =
     isAdmin && (currentUser?.id === 'u1' || currentUser?.username?.toLowerCase() === 'admin');
 
@@ -97,10 +98,25 @@ export const SettingsView: React.FC = () => {
   const [dbNotice, setDbNotice] = useState<string | null>(null);
   const [copiedSchema, setCopiedSchema] = useState(false);
 
-  // تحديث الإعدادات المحلية عند تغير الإعدادات المحملة من السحابة
+  // حالة محلية لقوالب الرسائل لتجنب الحفظ مع كل حرف
+  const [localTemplates, setLocalTemplates] = useState<Record<string, string>>({});
+
+  // فلاتر سجل الرقابة (Audit Log)
+  const [auditSearch, setAuditSearch] = useState('');
+  const [auditUserFilter, setAuditUserFilter] = useState('all');
+  const [auditRefreshing, setAuditRefreshing] = useState(false);
+
   useEffect(() => {
     setLocalSettings(settings);
   }, [settings]);
+
+  useEffect(() => {
+    const map: Record<string, string> = {};
+    messageTemplates.forEach(t => {
+      map[t.id] = t.template;
+    });
+    setLocalTemplates(map);
+  }, [messageTemplates]);
 
   // منع بقاء غير الأدمن على تبويب محظور عند تبديل الحساب
   useEffect(() => {
@@ -125,7 +141,7 @@ export const SettingsView: React.FC = () => {
   const [newRole, setNewRole] = useState<UserRole>('data_entry');
   const [newRoleCustomTitle, setNewRoleCustomTitle] = useState('');
   const [newBranchScope, setNewBranchScope] = useState<'all' | 'custom'>('all');
-  const [newSelectedBranchIds, setNewSelectedBranchIds] = useState<string[]>(['b1']);
+  const [newSelectedBranchIds, setNewSelectedBranchIds] = useState<string[]>([branches[0]?.id || 'b1']);
   const [newAllowedModules, setNewAllowedModules] = useState<string[]>([
     'students', 'student_attendance', 'teacher_attendance'
   ]);
@@ -202,23 +218,44 @@ export const SettingsView: React.FC = () => {
 
   const handleCreateUser = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newFullName.trim() || !newUsername.trim()) return;
+    const cleanName = newFullName.trim();
+    const cleanUsername = newUsername.trim();
+    if (!cleanName || !cleanUsername) return;
+
+    // التحقق من عدم تكرار اسم المستخدم
+    const isDuplicate = users.some(
+      u => u.username.toLowerCase() === cleanUsername.toLowerCase()
+    );
+    if (isDuplicate) {
+      alert(`اسم المستخدم (@${cleanUsername}) مستخدم بالفعل لحساب آخر. يرجى اختيار اسم مختلف.`);
+      return;
+    }
 
     if (newPassword.trim().length < 6) {
       alert('يرجى إدخال كلمة مرور لا تقل عن 6 خانات لحماية حساب الموظف.');
       return;
     }
 
+    if (newBranchScope === 'custom' && newSelectedBranchIds.length === 0) {
+      alert('يرجى تحديد فرع واحد على الأقل للموظف، أو اختيار "كافة الفروع".');
+      return;
+    }
+
+    if (newAllowedModules.length === 0) {
+      alert('يرجى تحديد تبويب واحد على الأقل ليتمكن الموظف من استخدام النظام.');
+      return;
+    }
+
     const branchIds = newBranchScope === 'all' ? ['all'] : newSelectedBranchIds;
 
     addUser({
-      fullName: newFullName.trim(),
-      username: newUsername.trim(),
+      fullName: cleanName,
+      username: cleanUsername,
       phone: newPhone.trim(),
       password: newPassword.trim(),
       role: newRole,
       roleCustomTitle: newRoleCustomTitle.trim() || undefined,
-      branchIds: branchIds.length > 0 ? branchIds : ['all'],
+      branchIds,
       allowedModules: newAllowedModules,
       active: true
     });
@@ -231,7 +268,7 @@ export const SettingsView: React.FC = () => {
     setNewRole('data_entry');
     setNewRoleCustomTitle('');
     setNewBranchScope('all');
-    setNewSelectedBranchIds(['b1']);
+    setNewSelectedBranchIds([branches[0]?.id || 'b1']);
     setNewAllowedModules(getDefaultModulesForRole('data_entry'));
 
     setSuccessMessage('تم إنشاء حساب الموظف وتحديد الفروع والصلاحيات المسموحة بنجاح!');
@@ -240,39 +277,81 @@ export const SettingsView: React.FC = () => {
 
   const handleSaveUserEdit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!userToEdit || !editFullName.trim() || !editUsername.trim()) return;
+    if (!userToEdit) return;
+
+    const cleanName = editFullName.trim();
+    const cleanUsername = editUsername.trim();
+    if (!cleanName || !cleanUsername) return;
+
+    // التحقق من عدم تكرار اسم المستخدم مع مستخدم آخر
+    const isDuplicate = users.some(
+      u => u.id !== userToEdit.id && u.username.toLowerCase() === cleanUsername.toLowerCase()
+    );
+    if (isDuplicate) {
+      alert(`اسم المستخدم (@${cleanUsername}) مستخدم بالفعل لحساب آخر.`);
+      return;
+    }
 
     if (editPassword.trim() && editPassword.trim().length < 6) {
       alert('كلمة المرور الجديدة يجب أن تتكون من 6 خانات على الأقل.');
       return;
     }
 
+    if (editBranchScope === 'custom' && editSelectedBranchIds.length === 0) {
+      alert('يرجى تحديد فرع واحد على الأقل للموظف، أو اختيار "كافة الفروع".');
+      return;
+    }
+
+    if (editAllowedModules.length === 0) {
+      alert('يرجى تحديد تبويب واحد على الأقل للموظف.');
+      return;
+    }
+
+    // حماية الحساب الحالي للمدير من تعطيل نفسه أو فقدان الإعدادات بالخطأ
+    const isEditingSelf = currentUser?.id === userToEdit.id;
+    const safeActive = isEditingSelf ? true : editActive;
+    const safeModules =
+      isEditingSelf && !editAllowedModules.includes('settings')
+        ? [...editAllowedModules, 'settings']
+        : editAllowedModules;
+
     const branchIds = editBranchScope === 'all' ? ['all'] : editSelectedBranchIds;
 
     updateUser(userToEdit.id, {
-      fullName: editFullName.trim(),
-      username: editUsername.trim(),
+      fullName: cleanName,
+      username: cleanUsername,
       phone: editPhone.trim(),
       password: editPassword.trim() ? editPassword.trim() : userToEdit.password,
       role: editRole,
       roleCustomTitle: editRoleCustomTitle.trim() || undefined,
-      branchIds: branchIds.length > 0 ? branchIds : ['all'],
-      allowedModules: editAllowedModules,
-      active: editActive
+      branchIds,
+      allowedModules: safeModules,
+      active: safeActive
     });
 
     setUserToEdit(null);
-    setSuccessMessage(`تم تحديث بيانات وصلاحيات الحساب (${editFullName.trim()}) بنجاح!`);
+    setSuccessMessage(`تم تحديث بيانات وصلاحيات الحساب (${cleanName}) بنجاح!`);
     setTimeout(() => setSuccessMessage(null), 4000);
   };
 
   const handleSaveSettings = (e: React.FormEvent) => {
     e.preventDefault();
+
+    // التحقق من منطقية ترتيب مستويات الغياب
+    const { level1, level2, level3 } = localSettings.absenceThresholds;
+    if (level1 >= level2 || level2 >= level3) {
+      alert(
+        `ترتيب مستويات الغياب غير منطقي!\nيجب أن يكون: المستوى الأول (${level1}) < المستوى الثاني (${level2}) < المستوى الثالث (${level3}).`
+      );
+      return;
+    }
+
     const pinVal = String((localSettings as any).masterAdminPin || '').trim();
     if (pinVal && pinVal.length < 6) {
       alert('رمز اعتماد الإدارة (Master PIN) يجب أن يتكون من 6 أرقام أو خانات على الأقل.');
       return;
     }
+
     updateSettings(localSettings);
     setSuccessMessage('تم حفظ وتحديث إعدادات المدرسة واللوائح وقالب التقارير بنجاح!');
     setTimeout(() => setSuccessMessage(null), 4000);
@@ -306,7 +385,33 @@ export const SettingsView: React.FC = () => {
       }
     };
     reader.readAsText(file);
+    e.target.value = '';
   };
+
+  // تصفية وترتيب سجل الرقابة من الأحدث للأقدم
+  const filteredAuditLogs = useMemo(() => {
+    return [...auditLogs]
+      .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime())
+      .filter(log => {
+        if (auditUserFilter !== 'all' && log.userName !== auditUserFilter) return false;
+        if (auditSearch.trim()) {
+          const q = auditSearch.toLowerCase().trim();
+          const matchAction = log.action.toLowerCase().includes(q);
+          const matchDetails = log.details.toLowerCase().includes(q);
+          const matchUser = log.userName.toLowerCase().includes(q);
+          if (!matchAction && !matchDetails && !matchUser) return false;
+        }
+        return true;
+      });
+  }, [auditLogs, auditUserFilter, auditSearch]);
+
+  const auditDistinctUsers = useMemo(() => {
+    const set = new Set<string>();
+    auditLogs.forEach(l => {
+      if (l.userName) set.add(l.userName);
+    });
+    return Array.from(set);
+  }, [auditLogs]);
 
   const supabaseDetails = getSupabaseDetails();
   const currentMasterPin = String((localSettings as any).masterAdminPin || '');
@@ -413,7 +518,7 @@ export const SettingsView: React.FC = () => {
                   activeTab === 'audit' ? 'bg-[#4A2F18] text-white shadow-xs' : 'text-[#6D4C3D] hover:text-[#4A2F18]'
                 }`}
               >
-                سجل الرقابة (Audit)
+                سجل الرقابة ({auditLogs.length})
               </button>
             )}
 
@@ -446,7 +551,7 @@ export const SettingsView: React.FC = () => {
             <div>
               <h3 className="text-sm font-bold text-[#4A2F18]">حسابات العاملين وتحديد الصفة ونطاق الفروع والصلاحيات</h3>
               <p className="text-xs text-[#8C6D53]">
-                التصنيفات المعتمدة: (المدير والأعضاء • مشرفة التحصيل المالي • مدخلة البيانات • مشرفة الغياب • أدوار مخصصة).
+                التصنيفات المعتمدة: (المدير والأعضاء • مجلس الإدارة • مشرفة التحصيل المالي • مدخلة البيانات • مشرفة الغياب).
               </p>
             </div>
 
@@ -460,7 +565,7 @@ export const SettingsView: React.FC = () => {
                 setNewRole('data_entry');
                 setNewRoleCustomTitle('');
                 setNewBranchScope('all');
-                setNewSelectedBranchIds(['b1']);
+                setNewSelectedBranchIds([branches[0]?.id || 'b1']);
                 setNewAllowedModules(getDefaultModulesForRole('data_entry'));
                 setIsAddUserModalOpen(true);
               }}
@@ -592,7 +697,7 @@ export const SettingsView: React.FC = () => {
                         <Edit3 className="w-4 h-4" />
                       </button>
 
-                      {users.length > 1 && user.id !== 'u1' && (
+                      {users.length > 1 && user.id !== 'u1' && !isCurrent && (
                         <button
                           type="button"
                           onClick={() => {
@@ -878,7 +983,7 @@ export const SettingsView: React.FC = () => {
                   <div className="flex items-center gap-2">
                     <input
                       type="number"
-                      min={1}
+                      min={2}
                       max={25}
                       value={localSettings.absenceThresholds.level2}
                       onChange={(e) => setLocalSettings(prev => ({
@@ -925,7 +1030,7 @@ export const SettingsView: React.FC = () => {
                   <div className="flex items-center gap-2">
                     <input
                       type="number"
-                      min={1}
+                      min={3}
                       max={30}
                       value={localSettings.absenceThresholds.level3}
                       onChange={(e) => setLocalSettings(prev => ({
@@ -1144,6 +1249,7 @@ export const SettingsView: React.FC = () => {
                 <div className="mt-2 flex items-center gap-2">
                   <input
                     type="number"
+                    min={0}
                     value={plan.monthlyAmount}
                     onChange={(e) => {
                       const val = Number(e.target.value);
@@ -1168,6 +1274,7 @@ export const SettingsView: React.FC = () => {
               <div className="flex items-center gap-2">
                 <input
                   type="number"
+                  min={0}
                   value={localSettings.siblingDiscountAmount}
                   onChange={(e) => setLocalSettings(prev => ({ ...prev, siblingDiscountAmount: Number(e.target.value) }))}
                   className="w-full px-3 py-2 rounded-xl border border-[#E8DCCF] bg-[#FBF8F5] tabular-nums font-bold text-left"
@@ -1235,17 +1342,43 @@ export const SettingsView: React.FC = () => {
             </div>
 
             <div className="space-y-4">
-              {messageTemplates.map(tpl => (
-                <div key={tpl.id} className="p-4 bg-[#F6EEE4] rounded-xl border border-[#E8DCCF] space-y-2">
-                  <span className="font-bold text-xs text-[#4A2F18] block">{tpl.name}</span>
-                  <textarea
-                    rows={3}
-                    value={tpl.template}
-                    onChange={(e) => updateMessageTemplate(tpl.id, e.target.value)}
-                    className="w-full p-2.5 rounded-lg border border-[#E8DCCF] bg-white leading-relaxed text-xs"
-                  />
-                </div>
-              ))}
+              {messageTemplates.map(tpl => {
+                const currentText = localTemplates[tpl.id] ?? tpl.template;
+                const isModified = currentText !== tpl.template;
+
+                return (
+                  <div key={tpl.id} className="p-4 bg-[#F6EEE4] rounded-xl border border-[#E8DCCF] space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-bold text-xs text-[#4A2F18]">{tpl.name}</span>
+                      <button
+                        type="button"
+                        disabled={!isModified}
+                        onClick={() => {
+                          updateMessageTemplate(tpl.id, currentText);
+                          setSuccessMessage(`تم حفظ قالب "${tpl.name}" بنجاح!`);
+                          setTimeout(() => setSuccessMessage(null), 3000);
+                        }}
+                        className={`px-3 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1 transition cursor-pointer ${
+                          isModified
+                            ? 'bg-[#4A2F18] hover:bg-[#382312] text-white shadow-2xs'
+                            : 'bg-white/60 text-[#8C6D53] border border-[#E8DCCF] cursor-default'
+                        }`}
+                      >
+                        <Save className="w-3 h-3" />
+                        <span>{isModified ? 'حفظ التعديل' : 'محفوظ'}</span>
+                      </button>
+                    </div>
+                    <textarea
+                      rows={3}
+                      value={currentText}
+                      onChange={(e) =>
+                        setLocalTemplates(prev => ({ ...prev, [tpl.id]: e.target.value }))
+                      }
+                      className="w-full p-2.5 rounded-lg border border-[#E8DCCF] bg-white leading-relaxed text-xs"
+                    />
+                  </div>
+                );
+              })}
 
               {!excusedTemplate && (
                 <div className="p-4 bg-[#F6EEE4] rounded-xl border border-[#E8DCCF] space-y-2">
@@ -1261,9 +1394,6 @@ export const SettingsView: React.FC = () => {
                     value={defaultExcusedDraft}
                     className="w-full p-2.5 rounded-lg border border-[#E8DCCF] bg-white/80 leading-relaxed text-xs text-[#4A2F18]"
                   />
-                  <p className="text-[11px] text-[#8C6D53]">
-                    لجعل هذا القالب قابلاً للتعديل والحفظ الدائم ضمن قوالب النظام، يُضاف عنصر بنوع <code className="font-mono">excused</code> في مصفوفة القوالب الأولية (أو ابعت ملف <code className="font-mono">AppContext.tsx</code> / <code className="font-mono">initialData.ts</code> لأضيفه لك).
-                  </p>
                 </div>
               )}
             </div>
@@ -1274,29 +1404,80 @@ export const SettingsView: React.FC = () => {
       {/* TAB 7: AUDIT LOG (ADMIN ONLY) */}
       {activeTab === 'audit' && isAdmin && (
         <div className="bg-[#FFFFFF] rounded-2xl border border-[#E8DCCF] overflow-hidden shadow-2xs">
-          <div className="p-4 bg-[#F6EEE4] border-b border-[#E8DCCF] flex items-center justify-between">
-            <h3 className="text-xs font-bold text-[#4A2F18]">سجل العمليات الحساسة والرقابة الإدارية (Audit Log)</h3>
-            <span className="text-[11px] text-[#8C6D53]">
-              يوثق عمليات الحذف، الانقطاع، التعديلات المالية، ورفع المنع
-            </span>
+          <div className="p-4 bg-[#F6EEE4] border-b border-[#E8DCCF] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h3 className="text-xs font-bold text-[#4A2F18]">
+                سجل العمليات والرقابة الإدارية (Audit Log)
+              </h3>
+              <p className="text-[11px] text-[#8C6D53] mt-0.5">
+                يعرض السجل الزمني للعمليات المسجلة في النظام ({filteredAuditLogs.length} من {auditLogs.length} حركة)
+              </p>
+            </div>
+
+            {isSupabaseConnected && (
+              <button
+                type="button"
+                disabled={auditRefreshing || isSyncing}
+                onClick={async () => {
+                  setAuditRefreshing(true);
+                  await fetchFromSupabase();
+                  setAuditRefreshing(false);
+                  setSuccessMessage('تم تحديث سجل العمليات من السحابة بنجاح.');
+                  setTimeout(() => setSuccessMessage(null), 3000);
+                }}
+                className="px-3 py-1.5 rounded-xl bg-white hover:bg-[#FDFBF9] text-[#4A2F18] border border-[#E8DCCF] text-xs font-bold flex items-center gap-1.5 cursor-pointer self-start sm:self-auto"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${auditRefreshing ? 'animate-spin' : ''}`} />
+                <span>تحديث السجل</span>
+              </button>
+            )}
           </div>
 
-          <div className="divide-y divide-[#E8DCCF] max-h-96 overflow-y-auto">
-            {auditLogs.length === 0 ? (
+          {/* شريط البحث والفلترة */}
+          <div className="p-3 bg-[#FDFBF9] border-b border-[#E8DCCF] flex flex-col sm:flex-row items-center gap-2 text-xs">
+            <div className="relative flex-1 w-full">
+              <Search className="w-3.5 h-3.5 text-[#8C6D53] absolute right-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                placeholder="بحث بنوع العملية، اسم الطالب، أو التفاصيل..."
+                value={auditSearch}
+                onChange={(e) => setAuditSearch(e.target.value)}
+                className="w-full pr-8 pl-3 py-1.5 rounded-xl border border-[#E8DCCF] bg-white text-xs"
+              />
+            </div>
+
+            <select
+              value={auditUserFilter}
+              onChange={(e) => setAuditUserFilter(e.target.value)}
+              className="w-full sm:w-56 px-3 py-1.5 rounded-xl border border-[#E8DCCF] bg-white text-xs font-bold text-[#4A2F18]"
+            >
+              <option value="all">كل الموظفين ({auditDistinctUsers.length})</option>
+              {auditDistinctUsers.map(uName => (
+                <option key={uName} value={uName}>
+                  {uName}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="divide-y divide-[#E8DCCF] max-h-[460px] overflow-y-auto">
+            {filteredAuditLogs.length === 0 ? (
               <div className="p-8 text-center text-xs text-[#8C6D53]">
-                لا توجد عمليات مسجلة في سجل الرقابة بعد.
+                {auditLogs.length === 0
+                  ? 'لا توجد عمليات مسجلة في سجل الرقابة بعد.'
+                  : 'لا توجد نتائج مطابقة لعوامل التصفية الحالية.'}
               </div>
             ) : (
-              auditLogs.map(log => (
+              filteredAuditLogs.map(log => (
                 <div key={log.id} className="p-3.5 flex items-start justify-between gap-4 text-xs hover:bg-[#FDFBF9]">
                   <div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2 flex-wrap">
                       <span className="font-bold text-[#4A2F18]">{log.action}</span>
-                      <span className="text-[10px] bg-[#F6EEE4] text-[#8C6D53] px-2 py-0.5 rounded font-bold">
+                      <span className="text-[10px] bg-[#F6EEE4] text-[#4A2F18] border border-[#E8DCCF] px-2 py-0.5 rounded font-bold">
                         بواسطة: {log.userName}
                       </span>
                     </div>
-                    <p className="text-[11px] text-[#8C6D53] mt-1">{log.details}</p>
+                    <p className="text-[11px] text-[#8C6D53] mt-1 leading-relaxed">{log.details}</p>
                   </div>
                   <span className="text-[10px] text-[#8C6D53] tabular-nums shrink-0">
                     {new Date(log.timestamp).toLocaleString('ar-EG')}
@@ -1799,6 +1980,17 @@ export const SettingsView: React.FC = () => {
 
                   <button
                     type="button"
+                    onClick={() => handleRoleChangeForAdd('board')}
+                    className={`p-2.5 rounded-lg border text-right transition cursor-pointer ${
+                      newRole === 'board' ? 'bg-[#4A2F18] text-white border-[#4A2F18]' : 'bg-white text-[#4A2F18] border-[#E8DCCF]'
+                    }`}
+                  >
+                    <span className="font-bold block text-xs">عضو مجلس إدارة</span>
+                    <span className={`text-[10px] block mt-0.5 ${newRole === 'board' ? 'text-amber-200' : 'text-[#8C6D53]'}`}>متابعة شاملة وتقارير</span>
+                  </button>
+
+                  <button
+                    type="button"
                     onClick={() => handleRoleChangeForAdd('finance')}
                     className={`p-2.5 rounded-lg border text-right transition cursor-pointer ${
                       newRole === 'finance' ? 'bg-[#4A2F18] text-white border-[#4A2F18]' : 'bg-white text-[#4A2F18] border-[#E8DCCF]'
@@ -1822,7 +2014,7 @@ export const SettingsView: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => handleRoleChangeForAdd('attendance_supervisor')}
-                    className={`p-2.5 rounded-lg border text-right transition cursor-pointer ${
+                    className={`p-2.5 rounded-lg border text-right transition cursor-pointer sm:col-span-2 ${
                       newRole === 'attendance_supervisor' ? 'bg-[#4A2F18] text-white border-[#4A2F18]' : 'bg-white text-[#4A2F18] border-[#E8DCCF]'
                     }`}
                   >
@@ -2065,6 +2257,17 @@ export const SettingsView: React.FC = () => {
 
                   <button
                     type="button"
+                    onClick={() => setEditRole('board')}
+                    className={`p-2.5 rounded-lg border text-right transition cursor-pointer ${
+                      editRole === 'board' ? 'bg-[#4A2F18] text-white border-[#4A2F18]' : 'bg-white text-[#4A2F18] border-[#E8DCCF]'
+                    }`}
+                  >
+                    <span className="font-bold block text-xs">عضو مجلس إدارة</span>
+                    <span className={`text-[10px] block mt-0.5 ${editRole === 'board' ? 'text-amber-200' : 'text-[#8C6D53]'}`}>متابعة شاملة وتقارير</span>
+                  </button>
+
+                  <button
+                    type="button"
                     onClick={() => setEditRole('finance')}
                     className={`p-2.5 rounded-lg border text-right transition cursor-pointer ${
                       editRole === 'finance' ? 'bg-[#4A2F18] text-white border-[#4A2F18]' : 'bg-white text-[#4A2F18] border-[#E8DCCF]'
@@ -2088,7 +2291,7 @@ export const SettingsView: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => setEditRole('attendance_supervisor')}
-                    className={`p-2.5 rounded-lg border text-right transition cursor-pointer ${
+                    className={`p-2.5 rounded-lg border text-right transition cursor-pointer sm:col-span-2 ${
                       editRole === 'attendance_supervisor' ? 'bg-[#4A2F18] text-white border-[#4A2F18]' : 'bg-white text-[#4A2F18] border-[#E8DCCF]'
                     }`}
                   >
@@ -2224,11 +2427,12 @@ export const SettingsView: React.FC = () => {
                   type="checkbox"
                   id="chkEditActive"
                   checked={editActive}
+                  disabled={currentUser?.id === userToEdit.id}
                   onChange={(e) => setEditActive(e.target.checked)}
-                  className="rounded text-[#4A2F18] w-4 h-4 cursor-pointer"
+                  className="rounded text-[#4A2F18] w-4 h-4 cursor-pointer disabled:opacity-50"
                 />
                 <label htmlFor="chkEditActive" className="text-xs font-bold text-gray-800 cursor-pointer">
-                  حساب نشط ومفعل (إلغاء التحديد يعطل تسجيل دخول هذا الموظف)
+                  حساب نشط ومفعل {currentUser?.id === userToEdit.id ? '(لا يمكن تعطيل حسابك الحالي)' : '(إلغاء التحديد يعطل تسجيل دخول هذا الموظف)'}
                 </label>
               </div>
 
