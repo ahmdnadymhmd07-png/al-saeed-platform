@@ -51,6 +51,10 @@ const MainAppContent: React.FC = () => {
     };
   }, []);
 
+  useEffect(() => {
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  }, [activeTab]);
+
   if (!isAuthenticated || !currentUser) {
     return <LoginScreen />;
   }
@@ -84,7 +88,7 @@ const MainAppContent: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-[#FBF8F5] flex flex-col text-[#2C1810]">
+    <div className="min-h-screen w-full max-w-full overflow-x-clip bg-[#FBF8F5] flex flex-col text-[#2C1810]">
       
       {/* تنبيه انقطاع الإنترنت */}
       {!isOnline && (
@@ -95,7 +99,7 @@ const MainAppContent: React.FC = () => {
       )}
 
       {/* Header */}
-      <div className="no-print">
+      <div className="no-print w-full">
         <Header 
           onOpenGateReport={handleOpenGateReport} 
           onNavigate={(tab) => setActiveTab(tab)}
@@ -103,12 +107,12 @@ const MainAppContent: React.FC = () => {
       </div>
 
       {/* Navigation */}
-      <div className="no-print">
+      <div className="no-print w-full">
         <Navigation activeTab={activeTab} setActiveTab={setActiveTab} />
       </div>
 
       {/* Main Content Area */}
-      <main className="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-6 mobile-safe-bottom">
+      <main className="flex-1 min-w-0 w-full max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-6 mobile-safe-bottom overflow-x-clip">
         {activeTab === 'dashboard' && (
           <DashboardView 
             onNavigate={(tab) => setActiveTab(tab)} 
@@ -182,7 +186,7 @@ const MainAppContent: React.FC = () => {
       </main>
 
       {/* Footer */}
-      <footer className="no-print bg-[#FFFFFF] border-t border-[#E8DCCF] py-4 text-xs text-[#8C6D53]">
+      <footer className="no-print w-full bg-[#FFFFFF] border-t border-[#E8DCCF] py-4 text-xs text-[#8C6D53]">
         <div className="max-w-7xl mx-auto px-4 flex flex-col sm:flex-row items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2 text-center sm:text-right">
             <span className="font-bold text-[#4A2F18]">منصة السعيد — نظام إدارة المدارس القرآنية</span>
