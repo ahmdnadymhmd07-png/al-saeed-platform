@@ -8,17 +8,18 @@
   html {
     font-family: 'Cairo', 'Tajawal', system-ui, -apple-system, sans-serif;
     font-feature-settings: "cv02", "cv03", "cv04", "cv11";
-    overflow-y: auto;
-    height: auto;
+    scroll-behavior: auto;
+    -webkit-overflow-scrolling: touch;
   }
 
   body {
     font-family: 'Cairo', 'Tajawal', system-ui, -apple-system, sans-serif;
     font-feature-settings: "cv02", "cv03", "cv04", "cv11";
-    overscroll-behavior-y: none;
-    overflow-x: clip;
-    min-height: 100vh;
-    position: relative;
+    overflow-x: hidden;
+    overflow-y: auto;
+    touch-action: pan-y;
+    min-height: 100dvh;
+    background-color: #FBF8F5;
   }
 
   .tabular-nums {
@@ -42,14 +43,13 @@
   background: #B9895B;
 }
 
-/* تحسينات تجربة الهواتف المحمولة */
+/* تحسينات الأداء واللمس للهواتف المحمولة */
 @media (max-width: 768px) {
   body {
     -webkit-text-size-adjust: 100%;
     -webkit-tap-highlight-color: transparent;
   }
 
-  /* ضبط مقاسات حقول الكتابة والقوائم للمس المريح دون تشويه مربعات الاختيار */
   select,
   input[type="text"],
   input[type="tel"],
@@ -57,8 +57,8 @@
   input[type="date"],
   input[type="password"],
   input[type="search"] {
-    min-height: 42px;
-    font-size: 14px;
+    min-height: 40px;
+    font-size: 16px; /* يمنع زووم المتصفح التلقائي المزعج عند الكتابة */
   }
 
   input[type="checkbox"],
@@ -68,9 +68,8 @@
     height: 18px;
   }
 
-  /* مسافة أمان أسفل الصفحة لعدم تغطية المحتوى بشريط التنقل السفلي */
   .mobile-safe-bottom {
-    padding-bottom: calc(4.5rem + env(safe-area-inset-bottom));
+    padding-bottom: calc(5rem + env(safe-area-inset-bottom));
   }
 }
 
