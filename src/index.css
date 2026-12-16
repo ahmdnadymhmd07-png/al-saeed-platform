@@ -4,11 +4,12 @@
   * {
     border-color: #E8DCCF;
   }
-  body {
+  html, body {
     font-family: 'Cairo', 'Tajawal', system-ui, -apple-system, sans-serif;
     font-feature-settings: "cv02", "cv03", "cv04", "cv11";
-    /* منع الارتداد المزعج للشاشة على الموبايل */
     overscroll-behavior-y: none;
+    max-width: 100vw;
+    overflow-x: hidden;
   }
   .tabular-nums {
     font-variant-numeric: tabular-nums;
@@ -31,22 +32,81 @@
   background: #B9895B;
 }
 
-/* تثبيت التبويبات والعناصر على الهواتف لمنع الشكل العائم أو الاهتزاز */
+/* تحسينات تجربة الهواتف المحمولة */
 @media (max-width: 768px) {
   body {
-    overflow-x: hidden;
     -webkit-text-size-adjust: 100%;
+    -webkit-tap-highlight-color: transparent;
   }
 
-  /* تثبيت الشريط العلوي وشريط التنقل بدقة تامة */
-  header, nav {
-    position: sticky;
-    top: 0;
-    z-index: 50;
+  /* ضبط مقاسات حقول الكتابة والقوائم للمس المريح دون تشويه مربعات الاختيار */
+  select,
+  input[type="text"],
+  input[type="tel"],
+  input[type="number"],
+  input[type="date"],
+  input[type="password"],
+  input[type="search"] {
+    min-height: 42px;
+    font-size: 14px;
   }
 
-  /* ضبط مقاسات الأزرار وحقول الاختيار لتناسب اللمس الميداني المريح */
-  button, select, input {
-    min-height: 40px;
+  input[type="checkbox"],
+  input[type="radio"] {
+    min-height: auto;
+    width: 18px;
+    height: 18px;
+  }
+
+  /* مسافة أمان أسفل الصفحة لعدم تغطية المحتوى بشريط التنقل السفلي */
+  .mobile-safe-bottom {
+    padding-bottom: calc(4.5rem + env(safe-area-inset-bottom));
+  }
+}
+
+/* محرك الطباعة الورقية الاحترافي (A4) */
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 12mm;
+  }
+
+  html, body {
+    background: #FFFFFF !important;
+    color: #000000 !important;
+    overflow: visible !important;
+    height: auto !important;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .printable-report-area {
+    width: 100% !important;
+    max-width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: none !important;
+    box-shadow: none !important;
+    ring: none !important;
+  }
+
+  table {
+    page-break-inside: auto;
+    border-collapse: collapse !important;
+  }
+
+  thead {
+    display: table-header-group;
+  }
+
+  tfoot {
+    display: table-footer-group;
+  }
+
+  tr {
+    break-inside: avoid;
+    page-break-inside: avoid;
   }
 }
