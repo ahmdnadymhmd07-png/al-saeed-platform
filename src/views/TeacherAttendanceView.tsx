@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import { useApp } from '../context/AppContext';
 import { TeacherAttendanceSource, Group, TeacherAttendance } from '../types';
 import { TimePicker12h, formatTime12h } from './BranchesView';
@@ -21,6 +21,16 @@ const normalizeArabicSearch = (text: string): string => {
     .replace(/ة/g, 'ه')
     .replace(/\s+/g, ' ')
     .trim();
+};
+
+// تحويل وقت HH:mm إلى دقائق من بداية اليوم للمقارنة الدقيقة (وليس ترتيب نصوص فقط)
+const timeToMinutes = (timeStr?: string): number | null => {
+  if (!timeStr || !timeStr.includes(':')) return null;
+  const [hStr, mStr] = timeStr.split(':');
+  const h = parseInt(hStr, 10);
+  const m = parseInt(mStr, 10);
+  if (isNaN(h) || isNaN(m) || h < 0 || h > 23 || m < 0 || m > 59) return null;
+  return h * 60 + m;
 };
 
 // التاريخ المحلي بصيغة YYYY-MM-DD (لتجنب فرق توقيت UTC بعد منتصف الليل)
@@ -89,18 +99,36 @@ export const TeacherAttendanceView: React.FC = () => {
     return map;
   }, [groups, selectedDayName]);
 
-  // حساب الموعد الافتراضي للحضور والانصراف بناءً على حلقات المعلم في هذا اليوم
-  const getDefaultTimesForTeacher = (teacherId: string): { checkIn: string; checkOut: string } => {
-    const todayGroups = teacherGroupsTodayMap.get(teacherId) || [];
-    if (todayGroups.length === 0) return { checkIn: '15:30', checkOut: '18:00' };
+  // سحب موعد الحضور والانصراف مباشرة من مواعيد حلقات المعلم في اليوم المختار
+  const getDefaultTimesForTeacher = useCallback(
+    (teacherId: string): { checkIn: string; checkOut: string } => {
+      const todayGroups = teacherGroupsTodayMap.get(teacherId) || [];
+      let minStart: { mins: number; raw: string } | null = null;
+      let maxEnd: { mins: number; raw: string } | null = null;
 
-    const starts = todayGroups.map(g => g.startTime).filter(Boolean).sort();
-    const ends = todayGroups.map(g => g.endTime).filter(Boolean).sort();
-    return {
-      checkIn: starts[0] || '15:30',
-      checkOut: ends[ends.length - 1] || '18:00'
-    };
-  };
+      for (let i = 0; i < todayGroups.length; i++) {
+        const g = todayGroups[i];
+        const sMins = timeToMinutes(g.startTime);
+        if (sMins !== null && g.startTime) {
+          if (!minStart || sMins < minStart.mins) {
+            minStart = { mins: sMins, raw: g.startTime };
+          }
+        }
+
+        const eMins = timeToMinutes(g.endTime);
+        if (eMins !== null && g.endTime) {
+          if (!maxEnd || eMins > maxEnd.mins) {
+            maxEnd = { mins: eMins, raw: g.endTime };
+          }
+        }
+      }
+
+      const checkIn = minStart?.raw || '15:30';
+      const checkOut = maxEnd?.raw || minStart?.raw || '17:30';
+      return { checkIn, checkOut };
+    },
+    [teacherGroupsTodayMap]
+  );
 
   // 2. تصفية المعلمين: يظهر المعلم النشط الذي لديه مجموعة/حلقة مجدولة في يوم التاريخ المحدد
   const branchTeachers = useMemo(() => {
@@ -152,7 +180,7 @@ export const TeacherAttendanceView: React.FC = () => {
   // Form entries map
   const [entries, setEntries] = useState<Record<string, TeacherEntryState>>({});
 
-  // مزامنة القيم عند تغيير التاريخ أو الفرع أو السجلات المحفوظة
+  // مزامنة القيم عند تغيير التاريخ أو الفرع أو السجلات المحفوظة وسحب مواعيد الحلقات تلقائياً
   useEffect(() => {
     const map: Record<string, TeacherEntryState> = {};
     for (let i = 0; i < branchTeachers.length; i++) {
@@ -178,7 +206,7 @@ export const TeacherAttendanceView: React.FC = () => {
     }
     setEntries(map);
     setSaveNotice(null);
-  }, [selectedDate, branchTeachers, attendanceForDateMap]);
+  }, [selectedDate, branchTeachers, attendanceForDateMap, getDefaultTimesForTeacher]);
 
   // Update single field
   const updateTeacherEntry = (teacherId: string, updates: Partial<TeacherEntryState>) => {
@@ -245,7 +273,7 @@ export const TeacherAttendanceView: React.FC = () => {
           <div>
             <h2 className="text-base font-bold text-[#4A2F18]">دفتر حضور وانصراف المعلمين والمحفظين</h2>
             <p className="text-xs text-[#8C6D53]">
-              عرض المعلمين المجدولين ليوم <strong className="text-[#4A2F18]">({selectedDayName})</strong> وتوثيق الحضور والانصراف بنظام 12 ساعة.
+              سحب مواعيد الحضور والانصراف من حلقات يوم <strong className="text-[#4A2F18]">({selectedDayName})</strong> مع إمكانية التعديل لأي ساعة ودقيقة.
             </p>
           </div>
 
@@ -384,11 +412,13 @@ export const TeacherAttendanceView: React.FC = () => {
                 excuseReason: ''
               };
               const teacherGroupsToday = teacherGroupsTodayMap.get(teacher.id) || [];
+              const inMins = timeToMinutes(entry.checkIn);
+              const outMins = timeToMinutes(entry.checkOut);
               const isTimeInvalid =
                 entry.status === 'present' &&
-                entry.checkIn &&
-                entry.checkOut &&
-                entry.checkIn >= entry.checkOut;
+                inMins !== null &&
+                outMins !== null &&
+                inMins >= outMins;
 
               return (
                 <div key={teacher.id} className="p-4 flex flex-col xl:flex-row xl:items-center justify-between gap-3.5 hover:bg-[#FDFBF9] transition">
@@ -408,7 +438,10 @@ export const TeacherAttendanceView: React.FC = () => {
                           </>
                         )}
                         <span className="text-emerald-800 font-semibold">
-                          حلقات اليوم: {teacherGroupsToday.map(g => `${g.name} (${formatTime12h(g.startTime)})`).join('، ')}
+                          مواعيد حلقات اليوم:{' '}
+                          {teacherGroupsToday
+                            .map(g => `${g.name} (${formatTime12h(g.startTime)} - ${formatTime12h(g.endTime)})`)
+                            .join('، ')}
                         </span>
                       </div>
                     </div>
