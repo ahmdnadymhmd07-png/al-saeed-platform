@@ -1,6 +1,7 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
 import { Student } from '../types';
+import { formatTime12h } from './BranchesView';
 import { 
   User, 
   Calendar, 
@@ -21,7 +22,7 @@ interface StudentModalProps {
 
 // توحيد الحروف العربية لتجنب أخطاء مطابقة أسماء الإخوة (أ/إ/آ -> ا ، ة -> ه)
 const normalizeArabicName = (name: string): string => {
-  return name
+  return String(name || '')
     .trim()
     .replace(/[أإآ]/g, 'ا')
     .replace(/ة/g, 'ه')
@@ -31,16 +32,16 @@ const normalizeArabicName = (name: string): string => {
 
 export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, onPrintAdmissionSlip }) => {
   const { 
-    students,
-    branches,
-    groups, 
-    teachers, 
-    studentAttendance, 
-    dues, 
-    payments, 
-    rewardGrants, 
-    disciplineCases, 
-    studentNotes, 
+    students = [],
+    branches = [],
+    groups = [], 
+    teachers = [], 
+    studentAttendance = [], 
+    dues = [], 
+    payments = [], 
+    rewardGrants = [], 
+    disciplineCases = [], 
+    studentNotes = [], 
     addStudentNote, 
     checkStudentBan, 
     getStudentAbsenceCountThisMonth, 
@@ -50,14 +51,26 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
   const [activeTab, setActiveTab] = useState<'info' | 'attendance' | 'finance' | 'points' | 'discipline' | 'notes'>('info');
   const [noteType, setNoteType] = useState<'appearance' | 'behavior' | 'guardian_contact'>('behavior');
   const [noteText, setNoteText] = useState('');
+  const [isSavingNote, setIsSavingNote] = useState(false);
 
   // إعادة ضبط التبويب الافتراضي عند اختيار طالب آخر
   useEffect(() => {
     if (student?.id) {
       setActiveTab('info');
       setNoteText('');
+      setIsSavingNote(false);
     }
   }, [student?.id]);
+
+  // إغلاق المودال بمفتاح Escape
+  useEffect(() => {
+    if (!student) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [student, onClose]);
 
   // البحث الدقيق عن أشقاء الطالب برقم الهاتف أو التطابق التام لاسم الأب والجد
   const siblings = useMemo(() => {
@@ -81,50 +94,83 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
     });
   }, [student, students]);
 
+  // فرز السجلات من الأحدث للأقدم داخل useMemo لمنع إعادة الحساب عند الكتابة في الملاحظات
+  const studentAttHistory = useMemo(() => {
+    if (!student) return [];
+    return studentAttendance
+      .filter(a => a.studentId === student.id)
+      .sort((a, b) => (b.date || '').localeCompare(a.date || ''))
+      .slice(0, 20);
+  }, [student, studentAttendance]);
+
+  const studentDuesHistory = useMemo(() => {
+    if (!student) return [];
+    return dues
+      .filter(d => d.studentId === student.id)
+      .sort((a, b) => (b.month || '').localeCompare(a.month || ''));
+  }, [student, dues]);
+
+  const studentPaymentsHistory = useMemo(() => {
+    if (!student) return [];
+    return payments
+      .filter(p => p.studentId === student.id)
+      .sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+  }, [student, payments]);
+
+  const studentGrantsHistory = useMemo(() => {
+    if (!student) return [];
+    return rewardGrants.filter(g => g.studentId === student.id);
+  }, [student, rewardGrants]);
+
+  const studentDisciplineHistory = useMemo(() => {
+    if (!student) return [];
+    return disciplineCases.filter(c => c.studentId === student.id);
+  }, [student, disciplineCases]);
+
+  const studentNotesList = useMemo(() => {
+    if (!student) return [];
+    return studentNotes
+      .filter(n => n.studentId === student.id)
+      .sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+  }, [student, studentNotes]);
+
   if (!student) return null;
 
   const banInfo = checkStudentBan(student.id);
   const absenceCount = getStudentAbsenceCountThisMonth(student.id);
   const points = getStudentPoints(student.id);
 
-  const branchName = branches?.find(b => b.id === student.branchId)?.name || 'غير محدد';
+  const branchName = branches.find(b => b.id === student.branchId)?.name || 'غير محدد';
   const tahfeezGrp = groups.find(g => g.id === student.tahfeezGroupId);
   const tarbawiGrp = groups.find(g => g.id === student.tarbawiGroupId);
-
-  // فرز السجلات من الأحدث للأقدم
-  const studentAttHistory = [...studentAttendance]
-    .filter(a => a.studentId === student.id)
-    .sort((a, b) => b.date.localeCompare(a.date))
-    .slice(0, 20);
-
-  const studentDuesHistory = [...dues]
-    .filter(d => d.studentId === student.id)
-    .sort((a, b) => (b.month || '').localeCompare(a.month || ''));
-
-  const studentPaymentsHistory = [...(payments || [])]
-    .filter(p => p.studentId === student.id)
-    .sort((a, b) => (b.date || '').localeCompare(a.date || ''));
-
-  const studentGrantsHistory = rewardGrants.filter(g => g.studentId === student.id);
-  const studentDisciplineHistory = disciplineCases.filter(c => c.studentId === student.id);
-  const studentNotesList = [...studentNotes]
-    .filter(n => n.studentId === student.id)
-    .sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+  const tahfeezTeacherName = teachers.find(t => t.id === tahfeezGrp?.teacherId)?.fullName || '—';
+  const tarbawiTeacherName = teachers.find(t => t.id === tarbawiGrp?.teacherId)?.fullName || '—';
 
   const handleAddNote = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!noteText.trim()) return;
-    await addStudentNote(student.id, noteType, noteText.trim());
-    setNoteText('');
+    const trimmed = noteText.trim();
+    if (!trimmed || isSavingNote) return;
+    setIsSavingNote(true);
+    try {
+      await addStudentNote(student.id, noteType, trimmed);
+      setNoteText('');
+    } finally {
+      setIsSavingNote(false);
+    }
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-y-auto">
+    <div
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+      className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-y-auto"
+    >
       <div className="bg-[#FFFFFF] w-full max-w-3xl rounded-t-2xl sm:rounded-2xl border border-[#E8DCCF] shadow-2xl overflow-hidden my-0 sm:my-6 max-h-[92vh] sm:max-h-[90vh] flex flex-col">
         
         {/* Header */}
         <div className="bg-[#4A2F18] p-4 sm:p-5 text-white flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4 shrink-0">
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-3 min-w-0">
             <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-full bg-[#B9895B]/30 border border-[#D8C3AE] flex items-center justify-center font-bold text-lg text-white shrink-0">
               {student.fullName.slice(0, 1)}
             </div>
@@ -132,14 +178,14 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
               <div className="flex flex-wrap items-center gap-2">
                 <h3 className="text-sm sm:text-base font-black truncate">{student.fullName}</h3>
                 {banInfo.isBanned && (
-                  <span className="flex items-center gap-1 bg-red-600 text-white text-[10px] font-bold px-2 py-0.5 rounded-full">
+                  <span className="flex items-center gap-1 bg-red-600 text-white text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0">
                     <ShieldAlert className="w-3 h-3" />
                     <span>ممنوع من الدخول</span>
                   </span>
                 )}
               </div>
               <p className="text-[11px] sm:text-xs text-[#D8C3AE] mt-0.5">
-                {student.grade} • فرع: {branchName} • تاريخ الالتحاق: {student.joinDate}
+                {student.grade} • فرع: {branchName} • تاريخ الالتحاق: <span className="tabular-nums">{student.joinDate}</span>
               </p>
             </div>
           </div>
@@ -156,6 +202,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
             <button
               type="button"
               onClick={onClose}
+              aria-label="إغلاق"
               className="text-white hover:text-red-200 text-lg font-bold px-2.5 py-1 rounded-lg bg-white/10 sm:bg-transparent cursor-pointer"
             >
               ✕
@@ -211,7 +258,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                 <div>
                   <span className="text-[#8C6D53] block text-[11px]">رقم هاتف ولي الأمر (واتساب):</span>
                   <div className="flex items-center gap-2 mt-0.5">
-                    <span className="font-bold text-[#4A2F18] tabular-nums dir-ltr">
+                    <span dir="ltr" className="font-bold text-[#4A2F18] tabular-nums">
                       {student.guardianPhone || 'غير مسجل'}
                     </span>
                     {student.guardianPhone && (
@@ -259,8 +306,15 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                   <span className="font-bold text-xs text-[#4A2F18] block">قسم التحفيظ القرآني</span>
                   <div className="mt-2 text-[11px] text-[#6D4C3D] space-y-1">
                     <p>الحلقة: <strong>{tahfeezGrp?.name || 'غير محدد'}</strong></p>
-                    <p>المعلم: <strong>{teachers.find(t => t.id === tahfeezGrp?.teacherId)?.fullName || '—'}</strong></p>
-                    <p>المواعيد: <strong>{tahfeezGrp?.days?.length ? `${tahfeezGrp.days.join('، ')} (${tahfeezGrp.startTime} - ${tahfeezGrp.endTime})` : '—'}</strong></p>
+                    <p>المعلم: <strong>{tahfeezTeacherName}</strong></p>
+                    <p>
+                      المواعيد:{' '}
+                      <strong>
+                        {tahfeezGrp?.days?.length
+                          ? `${tahfeezGrp.days.join('، ')} (${formatTime12h(tahfeezGrp.startTime)} - ${formatTime12h(tahfeezGrp.endTime)})`
+                          : '—'}
+                      </strong>
+                    </p>
                   </div>
                 </div>
 
@@ -268,8 +322,15 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                   <span className="font-bold text-xs text-[#4A2F18] block">قسم لقاء الجمعة (التربوي)</span>
                   <div className="mt-2 text-[11px] text-[#6D4C3D] space-y-1">
                     <p>المجموعة: <strong>{tarbawiGrp?.name || 'غير محدد'}</strong></p>
-                    <p>المشرف التربوي: <strong>{teachers.find(t => t.id === tarbawiGrp?.teacherId)?.fullName || '—'}</strong></p>
-                    <p>المواعيد: <strong>{tarbawiGrp?.days?.length ? `${tarbawiGrp.days.join('، ')} (${tarbawiGrp.startTime} - ${tarbawiGrp.endTime})` : '—'}</strong></p>
+                    <p>المشرف التربوي: <strong>{tarbawiTeacherName}</strong></p>
+                    <p>
+                      المواعيد:{' '}
+                      <strong>
+                        {tarbawiGrp?.days?.length
+                          ? `${tarbawiGrp.days.join('، ')} (${formatTime12h(tarbawiGrp.startTime)} - ${formatTime12h(tarbawiGrp.endTime)})`
+                          : '—'}
+                      </strong>
+                    </p>
                   </div>
                 </div>
               </div>
@@ -292,7 +353,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                   {studentAttHistory.map(att => (
                     <div key={att.id} className="p-3 flex items-center justify-between hover:bg-[#FDFBF9]">
                       <div className="flex items-center gap-3">
-                        <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                        <span className={`px-2 py-0.5 rounded text-[10px] font-bold shrink-0 ${
                           att.status === 'present' ? 'bg-emerald-100 text-emerald-800' :
                           att.status === 'absent' ? 'bg-red-100 text-red-800' :
                           'bg-amber-100 text-amber-800'
@@ -309,7 +370,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                           )}
                         </div>
                       </div>
-                      <span className="text-[11px] text-[#8C6D53] tabular-nums">{att.date}</span>
+                      <span className="text-[11px] text-[#8C6D53] tabular-nums shrink-0">{att.date}</span>
                     </div>
                   ))}
                 </div>
@@ -328,23 +389,23 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
               ) : (
                 <div className="space-y-2">
                   {studentDuesHistory.map(d => (
-                    <div key={d.id} className="p-3 bg-[#F6EEE4] rounded-xl border border-[#E8DCCF] flex items-center justify-between">
+                    <div key={d.id} className="p-3 bg-[#F6EEE4] rounded-xl border border-[#E8DCCF] flex items-center justify-between gap-2">
                       <div>
                         <span className="font-bold text-[#4A2F18]">
                           {d.kind === 'fine' ? 'غرامة انضباط' : `اشتراك شهر ${d.month}`}
                         </span>
                         <div className="text-[10px] text-[#8C6D53] mt-0.5 flex flex-wrap gap-2">
-                          <span>الأصل: {d.grossAmount} ج</span>
+                          <span>الأصل: {Number(d.grossAmount || 0).toLocaleString()} ج</span>
                           {d.orphanDiscount > 0 && <span>خصم أيتام: -{d.orphanDiscount} ج</span>}
                           {d.siblingDiscount > 0 && <span>خصم إخوة: -{d.siblingDiscount} ج</span>}
                         </div>
                       </div>
-                      <div className="text-left">
-                        <span className="font-black text-[#4A2F18] block tabular-nums">{d.amount} ج.م</span>
+                      <div className="text-left shrink-0">
+                        <span className="font-black text-[#4A2F18] block tabular-nums">{Number(d.amount || 0).toLocaleString()} ج.م</span>
                         <span className={`text-[10px] font-bold ${
                           d.status === 'paid' ? 'text-emerald-700' : 'text-red-700'
                         }`}>
-                          {d.status === 'paid' ? 'مسدد بالكامل' : `متبقي ${d.amount - d.paidAmount} ج`}
+                          {d.status === 'paid' ? 'مسدد بالكامل' : `متبقي ${(d.amount - d.paidAmount).toLocaleString()} ج`}
                         </span>
                       </div>
                     </div>
@@ -359,12 +420,12 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                     {studentPaymentsHistory.map(p => {
                       const paymentNote = (p as any).notes || (p as any).note;
                       return (
-                        <div key={p.id} className="p-2.5 flex items-center justify-between text-[11px]">
+                        <div key={p.id} className="p-2.5 flex items-center justify-between gap-2 text-[11px]">
                           <div>
-                            <span className="font-bold text-emerald-800 tabular-nums">+{p.amount} ج.م</span>
+                            <span className="font-bold text-emerald-800 tabular-nums">+{Number(p.amount || 0).toLocaleString()} ج.م</span>
                             {paymentNote && <span className="text-[#8C6D53] mr-2">({paymentNote})</span>}
                           </div>
-                          <span className="text-[#8C6D53] tabular-nums">{p.date}</span>
+                          <span className="text-[#8C6D53] tabular-nums shrink-0">{p.date}</span>
                         </div>
                       );
                     })}
@@ -393,9 +454,9 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
               ) : (
                 <div className="space-y-2">
                   {studentGrantsHistory.map(g => (
-                    <div key={g.id} className="p-3 bg-[#F6EEE4] rounded-xl border border-[#E8DCCF] flex items-center justify-between">
+                    <div key={g.id} className="p-3 bg-[#F6EEE4] rounded-xl border border-[#E8DCCF] flex items-center justify-between gap-2">
                       <span className="font-bold text-[#4A2F18]">{g.rewardTitle}</span>
-                      <span className="text-[11px] text-[#8C6D53] tabular-nums">
+                      <span className="text-[11px] text-[#8C6D53] tabular-nums shrink-0">
                         سُلمت بتاريخ: {(g as any).deliveredAt || g.earnedAt || '—'}
                       </span>
                     </div>
@@ -438,7 +499,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                   <select
                     value={noteType}
                     onChange={(e) => setNoteType(e.target.value as any)}
-                    className="sm:col-span-1 px-2.5 py-1.5 text-xs rounded-lg border border-[#E8DCCF] bg-white font-medium text-[#4A2F18]"
+                    className="sm:col-span-1 px-2.5 py-2 text-xs rounded-lg border border-[#E8DCCF] bg-white font-medium text-[#4A2F18]"
                   >
                     <option value="appearance">الزي الإسلامي والمظهر</option>
                     <option value="behavior">السلوك والانضباط</option>
@@ -450,15 +511,17 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                     placeholder="اكتب الملاحظة التربوية..."
                     value={noteText}
                     onChange={(e) => setNoteText(e.target.value)}
-                    className="sm:col-span-2 px-3 py-1.5 text-xs rounded-lg border border-[#E8DCCF] bg-white"
+                    disabled={isSavingNote}
+                    className="sm:col-span-2 px-3 py-2 text-xs rounded-lg border border-[#E8DCCF] bg-white disabled:opacity-60"
                   />
                 </div>
                 <div className="flex justify-end">
                   <button
                     type="submit"
-                    className="px-4 py-1.5 bg-[#4A2F18] hover:bg-[#382312] text-white rounded-lg text-xs font-bold cursor-pointer"
+                    disabled={isSavingNote || !noteText.trim()}
+                    className="w-full sm:w-auto px-4 py-2 sm:py-1.5 bg-[#4A2F18] hover:bg-[#382312] disabled:opacity-50 text-white rounded-lg text-xs font-bold cursor-pointer"
                   >
-                    إضافة إلى ملف الطالب
+                    {isSavingNote ? 'جارٍ الحفظ...' : 'إضافة إلى ملف الطالب'}
                   </button>
                 </div>
               </form>
@@ -471,7 +534,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                 <div className="space-y-2">
                   {studentNotesList.map(n => (
                     <div key={n.id} className="p-3 bg-[#FBF8F5] rounded-xl border border-[#E8DCCF]">
-                      <div className="flex items-center justify-between text-[11px]">
+                      <div className="flex flex-wrap items-center justify-between gap-1 text-[11px]">
                         <span className="font-bold text-[#4A2F18]">
                           {n.type === 'appearance' ? 'الزي الإسلامي والمظهر' :
                            n.type === 'behavior' ? 'السلوك والانضباط' : 'تواصل مع ولي الأمر'}
