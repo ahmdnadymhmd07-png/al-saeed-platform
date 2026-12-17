@@ -6,12 +6,23 @@
 export const SUPABASE_SQL_SCHEMA = `-- =========================================================================
 -- منصة السعيد — نظام إدارة المدارس القرآنية
 -- ملف مخطط قاعدة البيانات الشامل والمؤمّن (Supabase SQL Schema)
--- متوافق 100% مع نموذج بيانات وتطبيق منصة السعيد
+-- متوافق مع نموذج بيانات وتطبيق منصة السعيد
 -- قم بنسخ هذا الملف بالكامل وتشغيله داخل Supabase -> SQL Editor -> New Query -> Run
 -- =========================================================================
 
 -- تفعيل الامتدادات الضرورية (Extensions)
 CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
+
+-- دالة تحديث حقل updated_at تلقائياً عند التعديل
+CREATE OR REPLACE FUNCTION public.set_updated_at()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+BEGIN
+  NEW.updated_at = NOW();
+  RETURN NEW;
+END;
+$$;
 
 -- 1. جدول الفروع (Branches)
 CREATE TABLE IF NOT EXISTS public.branches (
@@ -348,19 +359,72 @@ CREATE TABLE IF NOT EXISTS public.settings (
     updated_at TIMESTAMPTZ DEFAULT NOW()
 );
 
+-- فهارس لتحسين سرعة الاستعلامات المتكررة
+CREATE INDEX IF NOT EXISTS idx_students_branch_status ON public.students(branch_id, status);
+CREATE INDEX IF NOT EXISTS idx_students_family_id ON public.students(family_id);
+CREATE INDEX IF NOT EXISTS idx_student_attendance_date_student ON public.student_attendance(date, student_id);
+CREATE INDEX IF NOT EXISTS idx_teacher_attendance_date_teacher ON public.teacher_attendance(date, teacher_id);
+CREATE INDEX IF NOT EXISTS idx_dues_student_month ON public.dues(student_id, month);
+CREATE INDEX IF NOT EXISTS idx_payments_student_date ON public.payments(student_id, date);
+CREATE INDEX IF NOT EXISTS idx_points_ledger_student_date ON public.points_ledger(student_id, date);
+
+-- مشغلات التحديث التلقائي لـ updated_at
+DROP TRIGGER IF EXISTS trg_branches_updated_at ON public.branches;
+CREATE TRIGGER trg_branches_updated_at BEFORE UPDATE ON public.branches
+FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+
+DROP TRIGGER IF EXISTS trg_users_updated_at ON public.users;
+CREATE TRIGGER trg_users_updated_at BEFORE UPDATE ON public.users
+FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+
+DROP TRIGGER IF EXISTS trg_students_updated_at ON public.students;
+CREATE TRIGGER trg_students_updated_at BEFORE UPDATE ON public.students
+FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+
+DROP TRIGGER IF EXISTS trg_discipline_cases_updated_at ON public.discipline_cases;
+CREATE TRIGGER trg_discipline_cases_updated_at BEFORE UPDATE ON public.discipline_cases
+FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+
+DROP TRIGGER IF EXISTS trg_settings_updated_at ON public.settings;
+CREATE TRIGGER trg_settings_updated_at BEFORE UPDATE ON public.settings
+FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+
 -- =========================================================================
 -- دوال المصادقة الآمنة داخل السيرفر (Security Definer RPC Functions)
 -- =========================================================================
 
 CREATE OR REPLACE FUNCTION public.verify_staff_login(p_identifier text, p_password text)
-RETURNS SETOF public.users
+RETURNS TABLE (
+    id text,
+    username text,
+    full_name text,
+    role text,
+    role_custom_title text,
+    branch_ids jsonb,
+    allowed_modules jsonb,
+    phone text,
+    active boolean,
+    created_at timestamptz,
+    updated_at timestamptz
+)
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = public
 AS $$
 BEGIN
   RETURN QUERY
-  SELECT u.*
+  SELECT
+    u.id,
+    u.username,
+    u.full_name,
+    u.role,
+    u.role_custom_title,
+    u.branch_ids,
+    u.allowed_modules,
+    u.phone,
+    u.active,
+    u.created_at,
+    u.updated_at
   FROM public.users u
   WHERE u.active = TRUE
     AND (
@@ -441,6 +505,11 @@ BEGIN
 END;
 $$;
 
+REVOKE ALL ON FUNCTION public.verify_staff_login(text, text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.is_master_pin_configured() FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.verify_master_pin(text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.reset_staff_password_with_pin(text, text, text) FROM PUBLIC;
+
 GRANT EXECUTE ON FUNCTION public.verify_staff_login(text, text) TO anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.is_master_pin_configured() TO anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.verify_master_pin(text) TO anon, authenticated;
@@ -496,5 +565,5 @@ BEGIN
     END LOOP;
 END $$;
 
-COMMENT ON TABLE public.students IS 'جداول منصة السعيد — مؤمّنة بالكامل ومتوافقة مع قاعدة بيانات Supabase الحقيقية';
+COMMENT ON TABLE public.students IS 'جدول بيانات الطلاب في منصة السعيد — نظام إدارة المدارس القرآنية';
 `;
