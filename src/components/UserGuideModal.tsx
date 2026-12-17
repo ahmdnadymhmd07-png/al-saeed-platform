@@ -1,12 +1,10 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { 
   BookOpen, 
-  X, 
   Search, 
   Printer, 
   Download, 
   CheckCircle2, 
-  ShieldCheck, 
   Sparkles, 
   Lock, 
   Building2, 
@@ -20,8 +18,7 @@ import {
   FileText, 
   Settings, 
   ChevronDown, 
-  ChevronUp,
-  ExternalLink
+  ChevronUp
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 
@@ -41,37 +38,47 @@ interface GuideSection {
   };
 }
 
+const normalizeSearchText = (text: string): string => {
+  return String(text || '')
+    .toLowerCase()
+    .replace(/[أإآ]/g, 'ا')
+    .replace(/ة/g, 'ه')
+    .replace(/ى/g, 'ي')
+    .trim();
+};
+
+const ALL_SECTIONS: Record<string, boolean> = {
+  intro: true,
+  auth: true,
+  dashboard: true,
+  branches: true,
+  students: true,
+  attendance: true,
+  teacher_attendance: true,
+  finance: true,
+  points: true,
+  discipline: true,
+  whatsapp: true,
+  reports: true,
+  settings: true,
+  handover: true
+};
+
 export const UserGuideModal: React.FC<UserGuideModalProps> = ({ isOpen, onClose }) => {
   const { settings } = useApp();
   const [searchQuery, setSearchQuery] = useState('');
-  const [activeSectionId, setActiveSectionId] = useState<string>('intro');
-  const [expandedSections, setExpandedSections] = useState<Record<string, boolean>>({
-    intro: true,
-    auth: true,
-    dashboard: true,
-    branches: true,
-    students: true,
-    attendance: true,
-    teacher_attendance: true,
-    finance: true,
-    points: true,
-    discipline: true,
-    whatsapp: true,
-    reports: true,
-    settings: true,
-    handover: true
-  });
+  const [expandedSections, setExpandedSections] = useState<Record<string, boolean>>(ALL_SECTIONS);
 
-  if (!isOpen) return null;
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, onClose]);
 
-  const toggleSection = (id: string) => {
-    setExpandedSections(prev => ({
-      ...prev,
-      [id]: !prev[id]
-    }));
-  };
-
-  const sections: GuideSection[] = [
+  const sections: GuideSection[] = useMemo(() => [
     {
       id: 'intro',
       title: '1. مقدمة عن المنصة ورؤيتها المؤسسية',
@@ -94,7 +101,7 @@ export const UserGuideModal: React.FC<UserGuideModalProps> = ({ isOpen, onClose 
         summary: 'بوابة أمنية موحدة تتيح للموظفين الدخول لحساباتهم المصرحة، مع منظومة مرنة لاستعادة كلمة المرور عند نسيانها.',
         points: [
           { label: 'الدخول بالاسم أو الهاتف', text: 'يدخل الموظف اسم المستخدم أو رقم هاتفه المسجل مع كلمة المرور لتسجيل الدخول الفوري.' },
-          { label: 'كود اعتماد الإدارة (Master PIN)', text: 'يتيح لمدير المدرسة فك قفل أي حساب وتعيين كلمة مرور جديدة له فوراً بحضور الموظف عبر كود إدارة المدرسة (الكود الافتراضي: 123456).' },
+          { label: 'كود اعتماد الإدارة (Master PIN)', text: 'يتيح لمدير المدرسة فك قفل أي حساب وتعيين كلمة مرور جديدة له فوراً بحضور الموظف عبر كود إدارة المدرسة.' },
           { label: 'رمز التحقق المؤقت (OTP)', text: 'توليد كود تحقق من 6 أرقام لهاتف الموظف المسجل للتأكد من هويته ثم السماح له بتعيين كلمة مروره الجديدة.' },
           { label: 'برقية واتساب الرسمية', text: 'زر يفتح محادثة واتساب منسقة ببيانات الحساب لطلب التعيين من مدير المدرسة بضغطة زر.' }
         ],
@@ -108,12 +115,12 @@ export const UserGuideModal: React.FC<UserGuideModalProps> = ({ isOpen, onClose 
       content: {
         summary: 'شاشة الرؤية المركزية الشاملة لكافة الفروع والإحصاءات الحيوية لحظة بلحظة.',
         points: [
-          { label: 'تصفية الفروع والفترات', text: 'إمكانية عرض إحصاءات كل الفروع معاً أو اختيار فرع محدد، وتحديد الفترة (أسبوع، شهر، فصل دراسي، عام كامل).' },
+          { label: 'تصفية الفروع والفترات', text: 'إمكانية عرض إحصاءات كل الفروع معاً أو اختيار فرع محدد، وتحديد الفترة (أسبوع، شهر، فصل دراسي، عام كامل، أو فترة مخصصة).' },
           { label: 'إجمالي التدفق النقدي', text: 'يمثل مجموع النقدية الفعلية الداخلة للخزينة = (اشتراكات الطلاب المحصلة + مبيعات متجر الكتب والمصاحف).' },
           { label: 'إعفاءات أيتام وخصم إخوة', text: 'يوضح حجم التكافل الاجتماعي والتخفيضات المالية الممنوحة دعماً للأسر والأيتام خلال الفترة.' },
-          { label: 'كشف بوابة اليوم', text: 'زر أحمر بارز يوضح عدد الطلاب الممنوعين من الدخول اليوم مع إمكانية طباعة كشف البوابة لمسؤول الأمن فوراً.' }
+          { label: 'كشف بوابة اليوم', text: 'زر بارز يوضح عدد الطلاب الممنوعين من الدخول اليوم مع إمكانية طباعة كشف البوابة لمسؤول الأمن فوراً.' }
         ],
-        tip: 'الرسوم البيانية التفاعلية تمكنك من معرفة نسبة إشغال السعة المرخصة لكل فرع بمجرد تمرير الفأرة.'
+        tip: 'الرسوم البيانية التفاعلية تمكنك من متابعة نسبة إشغال السعة لكل فرع وتصفية البيانات بنقرة واحدة.'
       }
     },
     {
@@ -134,11 +141,11 @@ export const UserGuideModal: React.FC<UserGuideModalProps> = ({ isOpen, onClose 
       title: '5. شؤون الطلاب واستمارة القيد والتسجيل',
       icon: Users,
       content: {
-        summary: 'تسجيل الطلاب الجدد بدقة، والتحقق من الأسماء الرباعية، وتطبيق خصومات الإخوة والأيتام آلياً.',
+        summary: 'تسجيل الطلاب الجدد بدقة، والتحقق من الأسماء الرباعية، وتطبيق خصومات الإخوة والأيتام.',
         points: [
           { label: 'الاسم رباعي إلزامي', text: 'النظام يتحقق برمجياً من كتابة أربعة مقاطع للاسم على الأقل لضمان سلامة السجلات الرسمية.' },
-          { label: 'ربط الإخوة تلقائياً', text: 'يفحص النظام آلياً وجود إخوة مقيدين لنفس ولي الأمر ويمنح خصم الإخوة المعتمد باللائحة تلقائياً.' },
-          { label: 'إعفاءات الأيتام', text: 'تحديد ما إذا كان الطالب يتيماً لمنحه إعفاء كاملاً بنسبة 100% أو جزئياً بنسبة 50% من الاشتراك.' },
+          { label: 'ربط الإخوة', text: 'يفحص النظام وجود إخوة مقيدين لنفس الأسرة ويطبق خصم الإخوة المعتمد باللائحة.' },
+          { label: 'إعفاءات وتخفيضات الأيتام', text: 'تحديد حالة الطالب ونظام السداد (إعفاء، خصم محدد، أو سداد عادي) وفق اللائحة المعتمدة.' },
           { label: 'الملف الفردي للطالب', text: 'استعراض سجل حضور وغياب الطالب، حركاته المالية، رصيد نقاطه، وملاحظات السلوك والمظهر.' }
         ],
         tip: 'يمكن طباعة استمارة التحاق وتعهد ولي أمر رسمية لأي طالب بضغطة زر لتوقيعها وحفظها بالملف الورقي.'
@@ -152,7 +159,7 @@ export const UserGuideModal: React.FC<UserGuideModalProps> = ({ isOpen, onClose 
         summary: 'واجهة سريعة لمشرفي الحلقات لرصد الحضور والغياب مع الربط التلقائي بنظام الانضباط والجوائز.',
         points: [
           { label: 'التحضير السريع (الكل حاضر)', text: 'تحضير جميع طلاب الحلقة بنقرة زر واحدة مع إمكانية تعديل الغائبين فقط لتوفير الوقت.' },
-          { label: 'تسجيل الأعذار المقبولة', text: 'إمكانية تحديد الطالب كـ (معذور) وكتابة سبب العذر للاحتفاظ به ومنع احتسابه كغياب مؤذٍ في اللائحة.' },
+          { label: 'تسجيل الأعذار المقبولة', text: 'إمكانية تحديد الطالب كـ (معذور) وكتابة سبب العذر للاحتفاظ به وتوضيح حالته في السجل.' },
           { label: 'طباعة كشف الحلقة الورقي', text: 'زر مخصص يفتح نافذة معاينة وطباعة الكشف الورقي للحلقة بتنسيق A4 لتعليقه في القاعة وتوقيع المحفظ.' },
           { label: 'الربط التلقائي', text: 'كل حصة حضور تمنح الطالب نقطة تشجيعية، وكل غياب بدون عذر يرفع عداد الغياب التراكمي للطالب.' }
         ]
@@ -178,11 +185,11 @@ export const UserGuideModal: React.FC<UserGuideModalProps> = ({ isOpen, onClose 
       content: {
         summary: 'إدارة مالية دقيقة لاشتراكات الطلاب ومبيعات المصاحف والكتب مع إصدار إيصالات رسمية.',
         points: [
-          { label: 'توليد استحقاقات الشهر للنشطين', text: 'زر رئيسي ينشئ بضغطة واحدة مطالبات الاشتراك لكافة الطلاب المقيدين مع تطبيق خصومات الإخوة والأيتام آلياً.' },
+          { label: 'توليد استحقاقات الشهر للنشطين', text: 'زر رئيسي ينشئ بضغطة واحدة مطالبات الاشتراك لكافة الطلاب المقيدين مع تطبيق الخصومات المعتمدة.' },
           { label: 'تسجيل السداد وإيصال رسمي', text: 'تسجيل الدفع (نقدي أو تحويل) مع إصدار إيصال تحصيل رسمي مرقم ومختوم تلقائياً.' },
           { label: 'متجر الكتب والمستلزمات', text: 'إدارة مخزون المصاحف وكتب التجويد، مع تسجيل حركات البيع للطلاب وخصم المخزون فورياً.' }
         ],
-        tip: 'التأخر في سداد الاشتراك بعد يوم 10 من الشهر يضيف الطالب تلقائياً إلى قائمة الممنوعين من الدخول بالبوابة لحين السداد.'
+        tip: 'التأخر في سداد الاشتراك بعد الموعد المحدد في اللائحة يضيف الطالب إلى قائمة الممنوعين من الدخول بالبوابة لحين السداد.'
       }
     },
     {
@@ -203,7 +210,7 @@ export const UserGuideModal: React.FC<UserGuideModalProps> = ({ isOpen, onClose 
       title: '10. شؤون الانضباط ومتابعة الغياب التراكمي',
       icon: AlertTriangle,
       content: {
-        summary: 'تطبيق لائحة المدرسة الصارمة لمتابعة الغياب المتكرر ومنع المقصرين من البوابة لحين معالجة الأمر.',
+        summary: 'تطبيق لائحة المدرسة لمتابعة الغياب المتكرر ومنع المخالفين من البوابة لحين معالجة الأمر.',
         points: [
           { label: 'المستوى الأول (6 غيابات)', text: 'صدور استدعاء رسمي لولي الأمر مع منع الطالب من دخول المدرسة حتى حضور ولي الأمر وتوقيع التعهد.' },
           { label: 'المستوى الثاني (8 غيابات)', text: 'تطبيق غرامة انضباط قدرها 50 جنيهاً مصرياً تسدد لخزينة المدرسة لرفع المنع.' },
@@ -269,29 +276,42 @@ export const UserGuideModal: React.FC<UserGuideModalProps> = ({ isOpen, onClose 
         ]
       }
     }
-  ];
+  ], []);
 
-  const filteredSections = sections.filter(sec => {
-    if (!searchQuery.trim()) return true;
-    const q = searchQuery.toLowerCase();
-    return sec.title.toLowerCase().includes(q) ||
-           sec.content.summary.toLowerCase().includes(q) ||
-           sec.content.points.some(p => p.label.toLowerCase().includes(q) || p.text.toLowerCase().includes(q));
-  });
+  const filteredSections = useMemo(() => {
+    const q = normalizeSearchText(searchQuery);
+    if (!q) return sections;
+    return sections.filter(sec => {
+      if (normalizeSearchText(sec.title).includes(q)) return true;
+      if (normalizeSearchText(sec.content.summary).includes(q)) return true;
+      if (sec.content.tip && normalizeSearchText(sec.content.tip).includes(q)) return true;
+      return sec.content.points.some(
+        p => normalizeSearchText(p.label).includes(q) || normalizeSearchText(p.text).includes(q)
+      );
+    });
+  }, [sections, searchQuery]);
+
+  if (!isOpen) return null;
+
+  const toggleSection = (id: string) => {
+    setExpandedSections(prev => ({
+      ...prev,
+      [id]: prev[id] === false ? true : false
+    }));
+  };
 
   const handlePrintGuide = () => {
     window.print();
   };
 
   const handleDownloadMarkdown = () => {
-    // Generate text blob for download
     let text = `# دليل الاستخدام الشامل لمنصة السعيد لإدارة المدارس القرآنية\n\n`;
     sections.forEach(s => {
       text += `## ${s.title}\n${s.content.summary}\n\n`;
       s.content.points.forEach(p => {
         text += `- **${p.label}**: ${p.text}\n`;
       });
-      if (s.content.tip) text += `\n> *تنبيه:* ${s.content.tip}\n`;
+      if (s.content.tip) text += `\n> *ملحوظة هامة:* ${s.content.tip}\n`;
       text += `\n---\n\n`;
     });
 
@@ -305,32 +325,38 @@ export const UserGuideModal: React.FC<UserGuideModalProps> = ({ isOpen, onClose 
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/65 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
-      <div className="bg-[#FFFFFF] w-full max-w-5xl rounded-2xl border border-[#E8DCCF] shadow-2xl overflow-hidden my-4 flex flex-col max-h-[92vh]">
+    <div
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+      className="fixed inset-0 z-50 bg-black/65 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4 overflow-y-auto"
+    >
+      <div className="bg-[#FFFFFF] w-full max-w-5xl rounded-2xl border border-[#E8DCCF] shadow-2xl overflow-hidden my-auto flex flex-col max-h-[92vh]">
         
         {/* Header Bar */}
-        <div className="no-print bg-gradient-to-l from-[#361E10] via-[#4A2F18] to-[#5C3A1E] p-5 text-white flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border-b border-[#D4AF37]/30">
-          <div className="flex items-center gap-3">
-            <div className="p-2.5 bg-[#D4AF37]/20 border border-[#D4AF37]/40 rounded-xl text-[#D4AF37]">
-              <BookOpen className="w-6 h-6" />
+        <div className="no-print bg-gradient-to-l from-[#361E10] via-[#4A2F18] to-[#5C3A1E] p-4 sm:p-5 text-white flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 sm:gap-4 border-b border-[#D4AF37]/30 shrink-0">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="p-2.5 bg-[#D4AF37]/20 border border-[#D4AF37]/40 rounded-xl text-[#D4AF37] shrink-0">
+              <BookOpen className="w-5 h-5 sm:w-6 sm:h-6" />
             </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h2 className="text-base sm:text-lg font-black tracking-tight">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-sm sm:text-lg font-black tracking-tight">
                   الدليل التفصيلي الشامل لمنصة السعيد
                 </h2>
-                <span className="text-[10px] bg-[#D4AF37] text-[#361E10] px-2 py-0.5 rounded-full font-black">
+                <span className="text-[10px] bg-[#D4AF37] text-[#361E10] px-2 py-0.5 rounded-full font-black shrink-0">
                   الإصدار 1.0 • 1448 هـ / 2027 م
                 </span>
               </div>
-              <p className="text-xs text-[#D8C3AE] mt-0.5">
-                مرجع توثيقي كامل يشرح كل شاشة وموديول وكيفية التشغيل والتسليم للعملاء
+              <p className="text-[11px] sm:text-xs text-[#D8C3AE] mt-0.5 truncate">
+                {settings?.schoolName ? `${settings.schoolName} — ` : ''}مرجع توثيقي كامل يشرح كل شاشة وموديول وكيفية التشغيل والتسليم للعملاء
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2 self-end sm:self-auto">
+          <div className="flex items-center gap-2 self-end sm:self-auto shrink-0">
             <button
+              type="button"
               onClick={handleDownloadMarkdown}
               className="px-3 py-1.5 bg-white/10 hover:bg-white/20 text-white rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer"
               title="تحميل الدليل كملف نصي Markdown"
@@ -340,6 +366,7 @@ export const UserGuideModal: React.FC<UserGuideModalProps> = ({ isOpen, onClose 
             </button>
 
             <button
+              type="button"
               onClick={handlePrintGuide}
               className="px-3.5 py-1.5 bg-[#D4AF37] hover:bg-[#C29D2C] text-[#361E10] rounded-xl text-xs font-black transition flex items-center gap-1.5 cursor-pointer shadow-xs"
               title="طباعة الدليل كاملاً A4"
@@ -349,9 +376,10 @@ export const UserGuideModal: React.FC<UserGuideModalProps> = ({ isOpen, onClose 
             </button>
 
             <button
+              type="button"
               onClick={onClose}
+              aria-label="إغلاق"
               className="text-white/80 hover:text-white hover:bg-white/10 rounded-full w-8 h-8 flex items-center justify-center text-lg font-bold transition cursor-pointer"
-              title="إغلاق"
             >
               ✕
             </button>
@@ -359,30 +387,30 @@ export const UserGuideModal: React.FC<UserGuideModalProps> = ({ isOpen, onClose 
         </div>
 
         {/* Search Bar & Quick Navigation Banner */}
-        <div className="no-print bg-[#FBF8F5] p-3.5 border-b border-[#E8DCCF] flex flex-col sm:flex-row items-center justify-between gap-3 text-xs">
+        <div className="no-print bg-[#FBF8F5] p-3 sm:p-3.5 border-b border-[#E8DCCF] flex flex-col sm:flex-row items-center justify-between gap-3 text-xs shrink-0">
           <div className="relative w-full sm:w-80">
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="ابحث في أقسام الدليل (مثال: كلمة المرور، الاستحقاقات، البوابة)..."
-              className="w-full pl-8 pr-3 py-2 bg-white border border-[#E8DCCF] rounded-xl text-xs font-bold text-[#4A2F18] focus:border-[#B9895B]"
+              className="w-full pl-8 pr-3 py-2 bg-white border border-[#E8DCCF] rounded-xl text-xs font-bold text-[#4A2F18] focus:outline-hidden focus:border-[#B9895B]"
             />
-            <Search className="w-4 h-4 text-[#8C6D53] absolute left-2.5 top-1/2 -translate-y-1/2" />
+            <Search className="w-4 h-4 text-[#8C6D53] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
           </div>
 
-          <div className="text-[11px] text-[#8C6D53] flex items-center gap-2 w-full sm:w-auto justify-between sm:justify-end">
-            <span>عدد الفصول المشروحة: <strong className="text-[#4A2F18] font-bold">{sections.length} فصلاً</strong></span>
+          <div className="text-[11px] text-[#8C6D53] flex items-center justify-between sm:justify-end gap-2 w-full sm:w-auto">
+            <span>عدد الفصول المشروحة: <strong className="text-[#4A2F18] font-bold tabular-nums">{sections.length} فصلاً</strong></span>
             <span className="text-gray-300">•</span>
             <span className="text-emerald-700 font-bold">جميع الحقوق محفوظة © 1448 هـ / 2027 م</span>
           </div>
         </div>
 
         {/* Body Content (Printable Layout) */}
-        <div className="p-4 sm:p-6 overflow-y-auto space-y-6 flex-1 text-xs">
+        <div className="p-4 sm:p-6 overflow-y-auto space-y-4 sm:space-y-6 flex-1 text-xs">
           
           {/* Printable Watermark Title (Visible during print only) */}
-          <div className="print-only pb-4 border-b-2 border-black text-center mb-6">
+          <div className="hidden print:block pb-4 border-b-2 border-black text-center mb-6">
             <h1 className="text-xl font-black text-black">منصة السعيد — نظام إدارة المدارس القرآنية</h1>
             <h2 className="text-sm font-bold text-gray-700 mt-1">الدليل التفصيلي الشامل لكافة شاشات وموديولات المنصة</h2>
             <p className="text-xs text-gray-600 mt-1">الإصدار 1.0 • 1448 هـ / 2027 م • جميع الحقوق محفوظة</p>
@@ -401,14 +429,14 @@ export const UserGuideModal: React.FC<UserGuideModalProps> = ({ isOpen, onClose 
                 {/* Section Header */}
                 <div 
                   onClick={() => toggleSection(sec.id)}
-                  className="p-4 bg-[#FBF8F5] hover:bg-[#F6EEE4] transition cursor-pointer flex items-center justify-between border-b border-[#E8DCCF]"
+                  className="p-3.5 sm:p-4 bg-[#FBF8F5] hover:bg-[#F6EEE4] transition cursor-pointer flex items-center justify-between gap-2 border-b border-[#E8DCCF]"
                 >
-                  <div className="flex items-center gap-2.5">
+                  <div className="flex items-center gap-2.5 min-w-0">
                     <div className="w-8 h-8 rounded-xl bg-[#4A2F18] text-[#D4AF37] flex items-center justify-center shrink-0">
                       <Icon className="w-4 h-4" />
                     </div>
-                    <div>
-                      <h3 className="text-sm font-bold text-[#4A2F18]">
+                    <div className="min-w-0">
+                      <h3 className="text-xs sm:text-sm font-bold text-[#4A2F18]">
                         {sec.title}
                       </h3>
                       <p className="text-[11px] text-[#8C6D53] line-clamp-1">
@@ -417,14 +445,14 @@ export const UserGuideModal: React.FC<UserGuideModalProps> = ({ isOpen, onClose 
                     </div>
                   </div>
 
-                  <div className="no-print flex items-center gap-2 text-[#8C6D53]">
+                  <div className="no-print flex items-center gap-2 text-[#8C6D53] shrink-0">
                     {isExpanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
                   </div>
                 </div>
 
                 {/* Section Content */}
                 {isExpanded && (
-                  <div className="p-5 space-y-3.5 bg-white">
+                  <div className="p-4 sm:p-5 space-y-3.5 bg-white">
                     <div className="p-3 bg-[#FAF7F2] rounded-xl border border-[#E8DCCF]/60 text-[#4A2F18] font-medium leading-relaxed">
                       {sec.content.summary}
                     </div>
@@ -436,7 +464,7 @@ export const UserGuideModal: React.FC<UserGuideModalProps> = ({ isOpen, onClose 
                           className="p-3 rounded-xl border border-[#E8DCCF] bg-[#FFFFFF] hover:border-[#B9895B]/40 transition space-y-1"
                         >
                           <strong className="text-xs text-[#4A2F18] flex items-center gap-1.5 font-extrabold">
-                            <span className="w-1.5 h-1.5 rounded-full bg-[#B9895B]" />
+                            <span className="w-1.5 h-1.5 rounded-full bg-[#B9895B] shrink-0" />
                             <span>{pt.label}:</span>
                           </strong>
                           <p className="text-[11px] text-[#6D4C3D] leading-relaxed pr-3">
