@@ -519,7 +519,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           return next;
         });
         localStorage.setItem(AUTH_KEY, rpcUser.id);
-        window.location.reload();
+        setCurrentUser(rpcUser);
+        setIsAuthenticated(true);
         return true;
       }
 
@@ -527,7 +528,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const rpcUserNorm = await verifyStaffLoginRpc(normalizedInputPhone, trimmedPass);
         if (rpcUserNorm && rpcUserNorm.active) {
           localStorage.setItem(AUTH_KEY, rpcUserNorm.id);
-          window.location.reload();
+          setCurrentUser(rpcUserNorm);
+          setIsAuthenticated(true);
           return true;
         }
       }
@@ -560,13 +562,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       // ignore
     }
 
-    window.location.reload();
+    setCurrentUser(found);
+    setIsAuthenticated(true);
     return true;
   }, [users]);
 
   const logout = useCallback(() => {
     if (currentUser) {
-      addAuditLog('تسجيل خروج', `تسجيل خروج المستخدم ${currentUser.fullName}`);
+      const entry: AuditLog = {
+        id: 'al_' + Date.now() + Math.random().toString(36).substring(2, 6),
+        userId: currentUser.id,
+        userName: currentUser.fullName,
+        action: 'تسجيل خروج',
+        details: `تسجيل خروج المستخدم ${currentUser.fullName}`,
+        timestamp: new Date().toISOString()
+      };
+      const nextLogs = [entry, ...auditLogs];
+      setAuditLogs(nextLogs);
+      saveToStorage('auditLogs', nextLogs);
+      upsertRecord('audit_logs', mappers.auditLog.toDb(entry));
     }
     setIsAuthenticated(false);
     try {
@@ -574,8 +588,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } catch {
       // ignore
     }
-    window.location.reload();
-  }, [currentUser, addAuditLog]);
+  }, [currentUser, auditLogs]);
 
   const clearMockData = useCallback(() => {
     setStudents([]);
@@ -842,10 +855,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   useDebouncedStorage('settings', settings);
 
   // =========================================================================
-  // فهرسة سريعة O(1) للبيانات المتكررة (حل مشكلة التقل مع الأعداد الكبيرة)
+  // فهرسة سريعة O(1) للبيانات المتكررة
   // =========================================================================
 
-  // 1. خريطة نقاط كل طالب
   const pointsByStudentIdMap = useMemo(() => {
     const map = new Map<string, number>();
     for (let i = 0; i < pointsLedger.length; i++) {
@@ -855,7 +867,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return map;
   }, [pointsLedger]);
 
-  // 2. خريطة غيابات الشهر الحالي لكل طالب
   const currentMonthStr = new Date().toISOString().slice(0, 7);
   const currentMonthAbsenceMap = useMemo(() => {
     const map = new Map<string, number>();
@@ -868,11 +879,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return map;
   }, [studentAttendance, currentMonthStr]);
 
-  // 3. خريطة حالات المنع لكل طالب (تحسب مرة واحدة بدل آلاف المرات في كل ريندر)
   const banInfoByStudentIdMap = useMemo(() => {
     const map = new Map<string, StudentBanInfo>();
 
-    // تجميع حالات الانضباط المفتوحة والموقوفة
     const suspendedCaseByStudent = new Map<string, DisciplineCase>();
     const openCaseByStudent = new Map<string, DisciplineCase>();
     for (let i = 0; i < disciplineCases.length; i++) {
@@ -884,7 +893,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
     }
 
-    // فهرسة المستحقات بالمعرف وبمعرف الطالب
     const dueById = new Map<string, Due>();
     const unpaidSubRemainingByStudent = new Map<string, number>();
     const today = new Date();
@@ -894,9 +902,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     for (let i = 0; i < dues.length; i++) {
       const d = dues[i];
       dueById.set(d.id, d);
-      if (isPastGrace && d.kind === 'subscription' && d.status !== 'paid' && d.month <= currentMonth) {
+      const isPastMonth = d.month < currentMonth;
+      const isCurrentMonthPastGrace = d.month === currentMonth && isPastGrace;
+      if ((isPastMonth || isCurrentMonthPastGrace) && d.kind === 'subscription' && d.status !== 'paid') {
         const rem = d.amount - d.paidAmount;
-        unpaidSubRemainingByStudent.set(d.studentId, (unpaidSubRemainingByStudent.get(d.studentId) || 0) + rem);
+        if (rem > 0) {
+          unpaidSubRemainingByStudent.set(d.studentId, (unpaidSubRemainingByStudent.get(d.studentId) || 0) + rem);
+        }
       }
     }
 
@@ -924,12 +936,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
       }
 
-      if (isPastGrace) {
-        const totalRemaining = unpaidSubRemainingByStudent.get(student.id) || 0;
-        if (totalRemaining > 0) {
-          reasons.push(`تأخر سداد الاشتراك بعد انتهاء مهلة السماح (المتبقي: ${totalRemaining} ج)`);
-          if (!banType) banType = 'unpaid_due';
-        }
+      const totalRemaining = unpaidSubRemainingByStudent.get(student.id) || 0;
+      if (totalRemaining > 0) {
+        reasons.push(`تأخر سداد الاشتراك بعد انتهاء مهلة السماح (المتبقي: ${totalRemaining} ج)`);
+        if (!banType) banType = 'unpaid_due';
       }
 
       if (reasons.length > 0) {
@@ -1031,19 +1041,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [families, students, addAuditLog]);
 
   const updateStudent = useCallback(async (id: string, updates: Partial<Student>): Promise<void> => {
-    let targetStudent: Student | undefined;
+    const existing = students.find(s => s.id === id);
+    if (!existing) return;
 
-    setStudents(prev => {
-      const updatedList = prev.map(s => s.id === id ? normalizeStudent({ ...s, ...updates, updatedAt: new Date().toISOString() }) : s);
-      targetStudent = updatedList.find(s => s.id === id);
-      return updatedList;
+    const updatedStudent = normalizeStudent({
+      ...existing,
+      ...updates,
+      updatedAt: new Date().toISOString()
     });
 
-    if (targetStudent) {
-      await upsertRecord('students', mappers.student.toDb(targetStudent));
-    }
+    setStudents(prev => prev.map(s => (s.id === id ? updatedStudent : s)));
+    await upsertRecord('students', mappers.student.toDb(updatedStudent));
     addAuditLog('تعديل بيانات طالب', `تعديل بيانات الطالب رقم ${id}`);
-  }, [addAuditLog]);
+  }, [students, addAuditLog]);
 
   const deleteStudent = useCallback((id: string, permanent: boolean = false) => {
     if (permanent) {
@@ -1051,55 +1061,49 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       deleteRecord('students', id);
       addAuditLog('حذف نهائي لطالب', `حذف سجل الطالب ${id} نهائياً من قاعدة البيانات`);
     } else {
-      setStudents(prev => {
-        const updatedList = prev.map(s => s.id === id ? { ...s, status: 'left' as StudentStatus, updatedAt: new Date().toISOString() } : s);
-        const target = updatedList.find(s => s.id === id);
-        if (target) {
-          upsertRecord('students', mappers.student.toDb(target));
-        }
-        return updatedList;
-      });
+      const existing = students.find(s => s.id === id);
+      if (existing) {
+        const updatedStudent: Student = { ...existing, status: 'left' as StudentStatus, updatedAt: new Date().toISOString() };
+        setStudents(prev => prev.map(s => (s.id === id ? updatedStudent : s)));
+        upsertRecord('students', mappers.student.toDb(updatedStudent));
+      }
       addAuditLog('حذف ناعم لطالب', `تغيير حالة الطالب ${id} إلى مغادر`);
     }
-  }, [addAuditLog]);
+  }, [students, addAuditLog]);
 
   const setStudentDropped = useCallback((id: string, reason: string) => {
     const now = new Date().toISOString();
-    setStudents(prev => {
-      const updatedList = prev.map(s => s.id === id ? { 
-        ...s, 
-        status: 'dropped' as StudentStatus, 
+    const existing = students.find(s => s.id === id);
+    if (existing) {
+      const updatedStudent: Student = {
+        ...existing,
+        status: 'dropped' as StudentStatus,
         droppedReason: reason,
         droppedDate: now.slice(0, 10),
-        updatedAt: now 
-      } : s);
-      const target = updatedList.find(s => s.id === id);
-      if (target) {
-        upsertRecord('students', mappers.student.toDb(target));
-      }
-      return updatedList;
-    });
+        updatedAt: now
+      };
+      setStudents(prev => prev.map(s => (s.id === id ? updatedStudent : s)));
+      upsertRecord('students', mappers.student.toDb(updatedStudent));
+    }
     addAuditLog('تسجيل انقطاع طالب', `تسجيل الطالب ${id} كمنقطع بسبب: ${reason}`);
-  }, [addAuditLog]);
+  }, [students, addAuditLog]);
 
   const reactivateStudent = useCallback((id: string) => {
     const now = new Date().toISOString();
-    setStudents(prev => {
-      const updatedList = prev.map(s => s.id === id ? { 
-        ...s, 
-        status: 'active' as StudentStatus, 
+    const existing = students.find(s => s.id === id);
+    if (existing) {
+      const updatedStudent: Student = {
+        ...existing,
+        status: 'active' as StudentStatus,
         droppedReason: undefined,
         droppedDate: undefined,
-        updatedAt: now 
-      } : s);
-      const target = updatedList.find(s => s.id === id);
-      if (target) {
-        upsertRecord('students', mappers.student.toDb(target));
-      }
-      return updatedList;
-    });
+        updatedAt: now
+      };
+      setStudents(prev => prev.map(s => (s.id === id ? updatedStudent : s)));
+      upsertRecord('students', mappers.student.toDb(updatedStudent));
+    }
     addAuditLog('إعادة قيد طالب', `إعادة قيد وتنشيط الطالب ${id}`);
-  }, [addAuditLog]);
+  }, [students, addAuditLog]);
 
   const saveStudentAttendanceBatch = useCallback((records: { 
     studentId: string; 
@@ -1406,8 +1410,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     activeStudents.forEach(s => {
       if (existingMonthStudentIds.has(s.id)) return;
 
-      const stagePlan = settings.feePlans.find(p => p.stage === s.stage) || settings.feePlans[0];
-      const grossAmount = stagePlan.monthlyAmount;
+      const stagePlan = settings.feePlans?.find(p => p.stage === s.stage) || settings.feePlans?.[0];
+      const grossAmount = Number(stagePlan?.monthlyAmount) || 0;
 
       let exemptionOrDiscount = 0;
       if (s.feeMode === 'exempt') {
@@ -1491,15 +1495,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [addAuditLog]);
 
   const updateStoreItem = useCallback((id: string, updates: Partial<StoreItem>) => {
-    setStoreItems(prev => {
-      const updatedList = prev.map(item => item.id === id ? { ...item, ...updates } : item);
-      const target = updatedList.find(item => item.id === id);
-      if (target) {
-        upsertRecord('store_items', mappers.storeItem.toDb(target));
-      }
-      return updatedList;
-    });
-  }, []);
+    const existing = storeItems.find(item => item.id === id);
+    if (!existing) return;
+    const updatedItem = { ...existing, ...updates };
+    setStoreItems(prev => prev.map(item => (item.id === id ? updatedItem : item)));
+    upsertRecord('store_items', mappers.storeItem.toDb(updatedItem));
+  }, [storeItems]);
 
   const recordGuardianAttendance = useCallback((caseId: string, guardianName: string, note?: string) => {
     const now = new Date().toISOString();
@@ -1654,15 +1655,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [addAuditLog]);
 
   const updateTeacher = useCallback((id: string, t: Partial<Teacher>) => {
-    setTeachers(prev => {
-      const updated = prev.map(item => item.id === id ? { ...item, ...t } : item);
-      const target = updated.find(item => item.id === id);
-      if (target) {
-        upsertRecord('teachers', mappers.teacher.toDb(target));
-      }
-      return updated;
-    });
-  }, []);
+    const existing = teachers.find(item => item.id === id);
+    if (!existing) return;
+    const updatedTeacher = { ...existing, ...t };
+    setTeachers(prev => prev.map(item => (item.id === id ? updatedTeacher : item)));
+    upsertRecord('teachers', mappers.teacher.toDb(updatedTeacher));
+  }, [teachers]);
 
   const deleteTeacher = useCallback((id: string) => {
     const teacher = teachers.find(t => t.id === id);
@@ -1681,15 +1679,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [addAuditLog]);
 
   const updateGroup = useCallback((id: string, g: Partial<Group>) => {
-    setGroups(prev => {
-      const updated = prev.map(item => item.id === id ? { ...item, ...g } : item);
-      const target = updated.find(item => item.id === id);
-      if (target) {
-        upsertRecord('groups', mappers.group.toDb(target));
-      }
-      return updated;
-    });
-  }, []);
+    const existing = groups.find(item => item.id === id);
+    if (!existing) return;
+    const updatedGroup = { ...existing, ...g };
+    setGroups(prev => prev.map(item => (item.id === id ? updatedGroup : item)));
+    upsertRecord('groups', mappers.group.toDb(updatedGroup));
+  }, [groups]);
 
   const deleteGroup = useCallback((id: string) => {
     const group = groups.find(g => g.id === id);
@@ -1708,41 +1703,32 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [addAuditLog]);
 
   const updateBranch = useCallback((id: string, updates: Partial<Branch>) => {
-    setBranches(prev => {
-      const updated = prev.map(b => b.id === id ? { ...b, ...updates } : b);
-      const target = updated.find(b => b.id === id);
-      if (target) {
-        upsertRecord('branches', mappers.branch.toDb(target));
-      }
-      return updated;
-    });
+    const existing = branches.find(b => b.id === id);
+    if (!existing) return;
+    const updatedBranch = { ...existing, ...updates };
+    setBranches(prev => prev.map(b => (b.id === id ? updatedBranch : b)));
+    upsertRecord('branches', mappers.branch.toDb(updatedBranch));
     addAuditLog('تعديل فرع', `تحديث بيانات الفرع ${id}`);
-  }, [addAuditLog]);
+  }, [branches, addAuditLog]);
 
   const toggleBranchStatus = useCallback((id: string) => {
-    setBranches(prev => {
-      const updated = prev.map(b => b.id === id ? { ...b, active: !b.active } : b);
-      const target = updated.find(b => b.id === id);
-      if (target) {
-        upsertRecord('branches', mappers.branch.toDb(target));
-      }
-      return updated;
-    });
     const target = branches.find(b => b.id === id);
-    addAuditLog('تغيير حالة فرع', `تغيير حالة الفرع ${target?.name} إلى ${target?.active ? 'معطل' : 'نشط'}`);
+    if (!target) return;
+    const updatedBranch = { ...target, active: !target.active };
+    setBranches(prev => prev.map(b => (b.id === id ? updatedBranch : b)));
+    upsertRecord('branches', mappers.branch.toDb(updatedBranch));
+    addAuditLog('تغيير حالة فرع', `تغيير حالة الفرع ${target.name} إلى ${updatedBranch.active ? 'نشط' : 'معطل'}`);
   }, [branches, addAuditLog]);
 
   const deleteBranch = useCallback((id: string) => {
-    setBranches(prev => {
-      const updated = prev.map(b => b.id === id ? { ...b, active: false } : b);
-      const target = updated.find(b => b.id === id);
-      if (target) {
-        upsertRecord('branches', mappers.branch.toDb(target));
-      }
-      return updated;
-    });
+    const target = branches.find(b => b.id === id);
+    if (target) {
+      const updatedBranch = { ...target, active: false };
+      setBranches(prev => prev.map(b => (b.id === id ? updatedBranch : b)));
+      upsertRecord('branches', mappers.branch.toDb(updatedBranch));
+    }
     addAuditLog('تعطيل فرع', `إيقاف العمل بالفرع ${id}`);
-  }, [addAuditLog]);
+  }, [branches, addAuditLog]);
 
   const deleteStoreItem = useCallback((id: string) => {
     setStoreItems(prev => prev.filter(item => item.id !== id));
@@ -1761,16 +1747,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [addAuditLog]);
 
   const updateReward = useCallback((id: string, updates: Partial<Reward>) => {
-    setRewards(prev => {
-      const updated = prev.map(r => r.id === id ? { ...r, ...updates } : r);
-      const target = updated.find(r => r.id === id);
-      if (target) {
-        upsertRecord('rewards', mappers.reward.toDb(target));
-      }
-      return updated;
-    });
+    const existing = rewards.find(r => r.id === id);
+    if (!existing) return;
+    const updatedReward = { ...existing, ...updates };
+    setRewards(prev => prev.map(r => (r.id === id ? updatedReward : r)));
+    upsertRecord('rewards', mappers.reward.toDb(updatedReward));
     addAuditLog('تعديل جائزة', `تحديث بيانات الجائزة ${id}`);
-  }, [addAuditLog]);
+  }, [rewards, addAuditLog]);
 
   const deleteReward = useCallback((id: string) => {
     setRewards(prev => prev.filter(r => r.id !== id));
@@ -1789,19 +1772,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [addAuditLog]);
 
   const updateUser = useCallback((id: string, updates: Partial<User>) => {
-    setUsers(prev => {
-      const updated = prev.map(u => u.id === id ? { ...u, ...updates } : u);
-      const target = updated.find(u => u.id === id);
-      if (target) {
-        upsertRecord('users', mappers.user.toDb(target));
-      }
-      return updated;
-    });
+    const existing = users.find(u => u.id === id);
+    if (existing) {
+      const updatedUser = { ...existing, ...updates };
+      setUsers(prev => prev.map(u => (u.id === id ? updatedUser : u)));
+      upsertRecord('users', mappers.user.toDb(updatedUser));
+    }
     if (currentUser?.id === id) {
       setCurrentUser(prev => ({ ...prev, ...updates }));
     }
     addAuditLog('تعديل مستخدم', `تحديث بيانات أو صلاحيات المستخدم ${id}`);
-  }, [currentUser?.id, addAuditLog]);
+  }, [users, currentUser?.id, addAuditLog]);
 
   const deleteUser = useCallback((id: string) => {
     setUsers(prev => prev.filter(u => u.id !== id));
@@ -1877,15 +1858,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     try {
       const data = JSON.parse(jsonString);
       if (data.branches) setBranches(data.branches);
-      if (data.students) setStudents(data.students.map(normalizeStudent));
+      if (data.users) setUsers(data.users);
+      if (data.departments) setDepartments(data.departments);
       if (data.teachers) setTeachers(data.teachers);
       if (data.groups) setGroups(data.groups);
+      if (data.families) setFamilies(data.families);
+      if (data.students) setStudents(data.students.map(normalizeStudent));
+      if (data.studentAttendance) setStudentAttendance(data.studentAttendance);
+      if (data.teacherAttendance) setTeacherAttendance(data.teacherAttendance);
+      if (data.disciplineCases) setDisciplineCases(data.disciplineCases);
+      if (data.studentNotes) setStudentNotes(data.studentNotes);
       if (data.dues) setDues(data.dues);
       if (data.payments) setPayments(data.payments);
       if (data.storeItems) setStoreItems(data.storeItems);
       if (data.sales) setSales(data.sales);
-      if (data.disciplineCases) setDisciplineCases(data.disciplineCases);
-      if (data.studentAttendance) setStudentAttendance(data.studentAttendance);
+      if (data.pointsLedger) setPointsLedger(data.pointsLedger);
+      if (data.rewards) setRewards(data.rewards);
+      if (data.rewardGrants) setRewardGrants(data.rewardGrants);
+      if (data.messageTemplates) setMessageTemplates(data.messageTemplates);
+      if (data.messageLogs) setMessageLogs(data.messageLogs);
       if (data.settings) setSettings(data.settings);
       addAuditLog('استعادة نسخة احتياطية', 'تمت استعادة البيانات بنجاح من ملف JSON');
       return true;
