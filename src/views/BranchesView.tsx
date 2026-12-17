@@ -21,7 +21,8 @@ import {
   GraduationCap,
   MessageCircle,
   UserPlus,
-  ChevronDown
+  ChevronDown,
+  Minus
 } from 'lucide-react';
 
 interface BranchesViewProps {
@@ -30,6 +31,7 @@ interface BranchesViewProps {
 
 /**
  * تحويل الوقت من صيغة 24 ساعة (HH:mm) إلى نظام 12 ساعة عربي (03:30 م)
+ * بدون تغيير المواعيد المخزنة في قاعدة البيانات.
  */
 export const formatTime12h = (time24?: string): string => {
   if (!time24 || !time24.includes(':')) return time24 || '—';
@@ -58,14 +60,21 @@ const format12PartsTo24 = (hour12: number, minute: number, period: 'AM' | 'PM'):
   return `${String(h24).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
 };
 
+// استنتاج الفترة المنطقية عند اختيار ساعة جديدة:
+// 11 -> صباحاً (AM) ، ومن 1 إلى 7 -> مساءً (PM)
+const inferPeriodForHour = (hour12: number, fallback: 'AM' | 'PM'): 'AM' | 'PM' => {
+  if (hour12 === 11) return 'AM';
+  if (hour12 >= 1 && hour12 <= 7) return 'PM';
+  return fallback;
+};
+
 interface TimePicker12hProps {
   value: string; // HH:mm (24h)
   onChange: (newTime24: string) => void;
-  label?: string;
 }
 
 const HOURS_12 = [12, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
-const MINUTES_STEP_5 = [0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55];
+const QUICK_MINUTES = [0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55];
 
 export const TimePicker12h: React.FC<TimePicker12hProps> = ({ value, onChange }) => {
   const [isOpen, setIsOpen] = useState(false);
@@ -85,7 +94,13 @@ export const TimePicker12h: React.FC<TimePicker12hProps> = ({ value, onChange })
   }, [isOpen]);
 
   const updateTime = (nextH: number, nextM: number, nextP: 'AM' | 'PM') => {
-    onChange(format12PartsTo24(nextH, nextM, nextP));
+    const safeM = ((nextM % 60) + 60) % 60;
+    onChange(format12PartsTo24(nextH, safeM, nextP));
+  };
+
+  const handleSelectHour = (h: number) => {
+    const smartPeriod = inferPeriodForHour(h, period);
+    updateTime(h, minute, smartPeriod);
   };
 
   return (
@@ -118,7 +133,7 @@ export const TimePicker12h: React.FC<TimePicker12hProps> = ({ value, onChange })
       </button>
 
       {isOpen && (
-        <div className="absolute z-50 mt-1.5 right-0 w-64 sm:w-72 bg-white rounded-2xl border border-[#E8DCCF] shadow-2xl p-3 space-y-3 text-xs">
+        <div className="absolute z-50 mt-1.5 right-0 w-72 sm:w-80 bg-white rounded-2xl border border-[#E8DCCF] shadow-2xl p-3.5 space-y-3 text-xs">
           {/* Period Toggle (صباحاً / مساءً) */}
           <div className="grid grid-cols-2 gap-1.5 bg-[#F6EEE4] p-1 rounded-xl border border-[#E8DCCF]">
             <button
@@ -147,13 +162,13 @@ export const TimePicker12h: React.FC<TimePicker12hProps> = ({ value, onChange })
 
           {/* Hours Grid (1 - 12) */}
           <div>
-            <span className="text-[10px] font-bold text-[#8C6D53] block mb-1.5">اختر الساعة:</span>
+            <span className="text-[10px] font-bold text-[#8C6D53] block mb-1.5">الساعة:</span>
             <div className="grid grid-cols-6 gap-1">
               {HOURS_12.map(h => (
                 <button
                   key={h}
                   type="button"
-                  onClick={() => updateTime(h, minute, period)}
+                  onClick={() => handleSelectHour(h)}
                   className={`py-1.5 rounded-lg font-bold tabular-nums text-xs transition cursor-pointer ${
                     hour12 === h
                       ? 'bg-[#4A2F18] text-white shadow-2xs'
@@ -166,11 +181,45 @@ export const TimePicker12h: React.FC<TimePicker12hProps> = ({ value, onChange })
             </div>
           </div>
 
-          {/* Minutes Grid (00 - 55) */}
-          <div>
-            <span className="text-[10px] font-bold text-[#8C6D53] block mb-1.5">اختر الدقيقة:</span>
+          {/* Exact Minute Control (00 - 59) + Quick Buttons */}
+          <div className="space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="text-[10px] font-bold text-[#8C6D53]">الدقيقة (00 – 59):</span>
+              <div className="flex items-center gap-1.5 bg-[#FBF8F5] border border-[#E8DCCF] rounded-lg px-1.5 py-0.5">
+                <button
+                  type="button"
+                  onClick={() => updateTime(hour12, minute - 1, period)}
+                  aria-label="إنقاص دقيقة"
+                  className="p-0.5 text-[#4A2F18] hover:bg-[#F6EEE4] rounded cursor-pointer"
+                >
+                  <Minus className="w-3 h-3" />
+                </button>
+                <input
+                  type="number"
+                  min={0}
+                  max={59}
+                  value={minute}
+                  onChange={(e) => {
+                    const parsed = parseInt(e.target.value, 10);
+                    if (!isNaN(parsed)) {
+                      updateTime(hour12, Math.min(59, Math.max(0, parsed)), period);
+                    }
+                  }}
+                  className="w-9 text-center font-extrabold tabular-nums text-xs text-[#4A2F18] bg-transparent focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => updateTime(hour12, minute + 1, period)}
+                  aria-label="زيادة دقيقة"
+                  className="p-0.5 text-[#4A2F18] hover:bg-[#F6EEE4] rounded cursor-pointer"
+                >
+                  <Plus className="w-3 h-3" />
+                </button>
+              </div>
+            </div>
+
             <div className="grid grid-cols-6 gap-1">
-              {MINUTES_STEP_5.map(m => (
+              {QUICK_MINUTES.map(m => (
                 <button
                   key={m}
                   type="button"
@@ -286,6 +335,71 @@ export const BranchesView: React.FC<BranchesViewProps> = ({ onNavigateToStats })
   const [bCapacity, setBCapacity] = useState<number>(100);
   const [bNotes, setBNotes] = useState('');
 
+  // =========================================================================
+  // 2. TEACHER MODALS & FORM STATES
+  // =========================================================================
+  const [isAddTeacherOpen, setIsAddTeacherOpen] = useState(false);
+  const [editingTeacher, setEditingTeacher] = useState<Teacher | null>(null);
+  const [tFullName, setTFullName] = useState('');
+  const [tPhone, setTPhone] = useState('');
+  const [tBranchId, setTBranchId] = useState<string>(branches[0]?.id || 'b1');
+  const [tDeptIds, setTDeptIds] = useState<string[]>(['tahfeez']);
+  const [tNotes, setTNotes] = useState('');
+  const [tActive, setTActive] = useState(true);
+
+  // =========================================================================
+  // 3. GROUP / CIRCLE MODALS & FORM STATES
+  // =========================================================================
+  const [isAddGroupOpen, setIsAddGroupOpen] = useState(false);
+  const [editingGroup, setEditingGroup] = useState<Group | null>(null);
+  const [viewingGroupStudents, setViewingGroupStudents] = useState<Group | null>(null);
+
+  const [gName, setGName] = useState('');
+  const [gDeptId, setGDeptId] = useState<string>('tahfeez');
+  const [gBranchId, setGBranchId] = useState<string>(branches[0]?.id || 'b1');
+  const [gTeacherId, setGTeacherId] = useState<string>('');
+  const [gDays, setGDays] = useState<string[]>(['السبت', 'الاثنين', 'الأربعاء']);
+  const [gStartTime, setGStartTime] = useState('15:30');
+  const [gEndTime, setGEndTime] = useState('17:30');
+  const [gCapacity, setGCapacity] = useState<number>(20);
+  const [gYear, setGYear] = useState('2026-2027');
+  const [gActive, setGActive] = useState(true);
+
+  // إغلاق أي نافذة منبثقة بمفتاح Escape
+  useEffect(() => {
+    const hasOpenModal =
+      isAddBranchOpen ||
+      Boolean(editingBranch) ||
+      isAddTeacherOpen ||
+      Boolean(editingTeacher) ||
+      isAddGroupOpen ||
+      Boolean(editingGroup) ||
+      Boolean(viewingGroupStudents);
+    if (!hasOpenModal) return;
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setIsAddBranchOpen(false);
+        setEditingBranch(null);
+        setIsAddTeacherOpen(false);
+        setEditingTeacher(null);
+        setIsAddGroupOpen(false);
+        setEditingGroup(null);
+        setViewingGroupStudents(null);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [
+    isAddBranchOpen,
+    editingBranch,
+    isAddTeacherOpen,
+    editingTeacher,
+    isAddGroupOpen,
+    editingGroup,
+    viewingGroupStudents
+  ]);
+
   const handleCreateBranch = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!bName.trim() || isSubmitting) return;
@@ -344,18 +458,6 @@ export const BranchesView: React.FC<BranchesViewProps> = ({ onNavigateToStats })
       setIsSubmitting(false);
     }
   };
-
-  // =========================================================================
-  // 2. TEACHER MODALS & FORM STATES
-  // =========================================================================
-  const [isAddTeacherOpen, setIsAddTeacherOpen] = useState(false);
-  const [editingTeacher, setEditingTeacher] = useState<Teacher | null>(null);
-  const [tFullName, setTFullName] = useState('');
-  const [tPhone, setTPhone] = useState('');
-  const [tBranchId, setTBranchId] = useState<string>(branches[0]?.id || 'b1');
-  const [tDeptIds, setTDeptIds] = useState<string[]>(['tahfeez']);
-  const [tNotes, setTNotes] = useState('');
-  const [tActive, setTActive] = useState(true);
 
   const handleOpenAddTeacher = () => {
     setTFullName('');
@@ -436,24 +538,6 @@ export const BranchesView: React.FC<BranchesViewProps> = ({ onNavigateToStats })
       showNotice(`تم حذف المعلم (${name}) من النظام.`);
     }
   };
-
-  // =========================================================================
-  // 3. GROUP / CIRCLE MODALS & FORM STATES
-  // =========================================================================
-  const [isAddGroupOpen, setIsAddGroupOpen] = useState(false);
-  const [editingGroup, setEditingGroup] = useState<Group | null>(null);
-  const [viewingGroupStudents, setViewingGroupStudents] = useState<Group | null>(null);
-
-  const [gName, setGName] = useState('');
-  const [gDeptId, setGDeptId] = useState<string>('tahfeez');
-  const [gBranchId, setGBranchId] = useState<string>(branches[0]?.id || 'b1');
-  const [gTeacherId, setGTeacherId] = useState<string>('');
-  const [gDays, setGDays] = useState<string[]>(['السبت', 'الاثنين', 'الأربعاء']);
-  const [gStartTime, setGStartTime] = useState('15:30');
-  const [gEndTime, setGEndTime] = useState('17:30');
-  const [gCapacity, setGCapacity] = useState<number>(20);
-  const [gYear, setGYear] = useState('2026-2027');
-  const [gActive, setGActive] = useState(true);
 
   const allDaysOfWeek = ['السبت', 'الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة'];
 
@@ -569,7 +653,6 @@ export const BranchesView: React.FC<BranchesViewProps> = ({ onNavigateToStats })
     }, 4500);
   };
 
-  // تجميع أعداد الطلاب المنتظمين لكل حلقة مرة واحدة لتسريع الأداء
   const groupStudentCountMap = useMemo(() => {
     const map = new Map<string, number>();
     for (let i = 0; i < students.length; i++) {
@@ -676,6 +759,7 @@ export const BranchesView: React.FC<BranchesViewProps> = ({ onNavigateToStats })
 
           <div className="flex items-center gap-2 flex-wrap w-full sm:w-auto">
             <button
+              type="button"
               onClick={onNavigateToStats}
               className="flex-1 sm:flex-initial flex items-center justify-center gap-1.5 px-3 py-2 bg-[#F6EEE4] hover:bg-[#EADDCF] text-[#4A2F18] rounded-xl text-xs font-bold cursor-pointer border border-[#E8DCCF]"
             >
@@ -687,6 +771,7 @@ export const BranchesView: React.FC<BranchesViewProps> = ({ onNavigateToStats })
               <>
                 {subTab === 'branches' && (
                   <button
+                    type="button"
                     onClick={() => setIsAddBranchOpen(true)}
                     className="flex-1 sm:flex-initial flex items-center justify-center gap-1.5 px-3.5 py-2 bg-[#4A2F18] hover:bg-[#382312] text-white rounded-xl text-xs font-bold shadow-xs cursor-pointer border border-[#4A2F18]"
                   >
@@ -697,6 +782,7 @@ export const BranchesView: React.FC<BranchesViewProps> = ({ onNavigateToStats })
 
                 {subTab === 'teachers' && (
                   <button
+                    type="button"
                     onClick={handleOpenAddTeacher}
                     className="flex-1 sm:flex-initial flex items-center justify-center gap-1.5 px-3.5 py-2 bg-[#4A2F18] hover:bg-[#382312] text-white rounded-xl text-xs font-bold shadow-xs cursor-pointer border border-[#4A2F18]"
                   >
@@ -707,6 +793,7 @@ export const BranchesView: React.FC<BranchesViewProps> = ({ onNavigateToStats })
 
                 {subTab === 'groups' && (
                   <button
+                    type="button"
                     onClick={handleOpenAddGroup}
                     className="flex-1 sm:flex-initial flex items-center justify-center gap-1.5 px-3.5 py-2 bg-[#4A2F18] hover:bg-[#382312] text-white rounded-xl text-xs font-bold shadow-xs cursor-pointer border border-[#4A2F18]"
                   >
@@ -723,6 +810,7 @@ export const BranchesView: React.FC<BranchesViewProps> = ({ onNavigateToStats })
         <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5 pt-1">
           <div className="grid grid-cols-3 sm:flex items-center gap-1 bg-[#F6EEE4] p-1 rounded-xl border border-[#E8DCCF] text-[11px] sm:text-xs font-bold w-full sm:w-auto">
             <button
+              type="button"
               onClick={() => { setSubTab('branches'); setSearchQuery(''); }}
               className={`flex items-center justify-center gap-1.5 px-2 sm:px-4 py-2 rounded-lg cursor-pointer ${
                 subTab === 'branches' 
@@ -735,6 +823,7 @@ export const BranchesView: React.FC<BranchesViewProps> = ({ onNavigateToStats })
             </button>
 
             <button
+              type="button"
               onClick={() => { setSubTab('teachers'); setSearchQuery(''); }}
               className={`flex items-center justify-center gap-1.5 px-2 sm:px-4 py-2 rounded-lg cursor-pointer ${
                 subTab === 'teachers' 
@@ -747,6 +836,7 @@ export const BranchesView: React.FC<BranchesViewProps> = ({ onNavigateToStats })
             </button>
 
             <button
+              type="button"
               onClick={() => { setSubTab('groups'); setSearchQuery(''); }}
               className={`flex items-center justify-center gap-1.5 px-2 sm:px-4 py-2 rounded-lg cursor-pointer ${
                 subTab === 'groups' 
@@ -765,6 +855,7 @@ export const BranchesView: React.FC<BranchesViewProps> = ({ onNavigateToStats })
                 الفرع النشط: <strong className="text-[#4A2F18]">{branchesMap.get(selectedBranchId)?.name}</strong>
               </span>
               <button
+                type="button"
                 onClick={() => setSelectedBranchId('all')}
                 className="text-amber-700 hover:text-amber-900 underline text-[11px] cursor-pointer shrink-0"
               >
@@ -782,7 +873,7 @@ export const BranchesView: React.FC<BranchesViewProps> = ({ onNavigateToStats })
             <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
             <span>{actionNotice}</span>
           </div>
-          <button onClick={() => setActionNotice(null)} className="text-emerald-700 hover:text-emerald-900 text-xs cursor-pointer">✕</button>
+          <button type="button" onClick={() => setActionNotice(null)} className="text-emerald-700 hover:text-emerald-900 text-xs cursor-pointer">✕</button>
         </div>
       )}
 
@@ -896,6 +987,7 @@ export const BranchesView: React.FC<BranchesViewProps> = ({ onNavigateToStats })
                           )}
                         </div>
                         <button
+                          type="button"
                           onClick={() => { setFilterBranchId(branch.id); setSubTab('teachers'); }}
                           className="p-2 bg-[#FBF8F5] hover:bg-[#F6EEE4] rounded-xl border border-[#E8DCCF]/60 cursor-pointer text-center"
                           title="عرض معلمي هذا الفرع"
@@ -904,6 +996,7 @@ export const BranchesView: React.FC<BranchesViewProps> = ({ onNavigateToStats })
                           <strong className="text-sm font-black text-[#4A2F18] tabular-nums">{branchTeachers.length}</strong>
                         </button>
                         <button
+                          type="button"
                           onClick={() => { setFilterBranchId(branch.id); setSubTab('groups'); }}
                           className="p-2 bg-[#FBF8F5] hover:bg-[#F6EEE4] rounded-xl border border-[#E8DCCF]/60 cursor-pointer text-center"
                           title="عرض حلقات هذا الفرع"
@@ -939,6 +1032,7 @@ export const BranchesView: React.FC<BranchesViewProps> = ({ onNavigateToStats })
 
                   <div className="p-3 bg-[#FBF8F5] border-t border-[#E8DCCF] flex items-center justify-between gap-2">
                     <button
+                      type="button"
                       onClick={() => setSelectedBranchId(branch.id)}
                       className={`flex-1 py-2 px-3 rounded-xl text-xs font-bold cursor-pointer text-center ${
                         isSelected 
@@ -952,6 +1046,7 @@ export const BranchesView: React.FC<BranchesViewProps> = ({ onNavigateToStats })
                     {currentUser?.role === 'admin' && (
                       <div className="flex items-center gap-1">
                         <button
+                          type="button"
                           onClick={() => setEditingBranch(branch)}
                           title="تعديل بيانات الفرع"
                           className="p-2 text-[#8C6D53] hover:bg-white rounded-lg border border-[#E8DCCF] cursor-pointer"
@@ -959,6 +1054,7 @@ export const BranchesView: React.FC<BranchesViewProps> = ({ onNavigateToStats })
                           <Edit3 className="w-3.5 h-3.5" />
                         </button>
                         <button
+                          type="button"
                           onClick={() => toggleBranchStatus(branch.id)}
                           title={branch.active ? 'إيقاف الفرع' : 'تفعيل الفرع'}
                           className={`p-2 rounded-lg border cursor-pointer ${
@@ -1079,6 +1175,7 @@ export const BranchesView: React.FC<BranchesViewProps> = ({ onNavigateToStats })
 
               {currentUser?.role === 'admin' && (
                 <button
+                  type="button"
                   onClick={handleOpenAddTeacher}
                   className="w-full sm:w-auto px-4 py-2 bg-[#4A2F18] hover:bg-[#382312] text-white rounded-xl font-bold flex items-center justify-center gap-1.5 cursor-pointer shadow-xs border border-[#4A2F18]"
                 >
@@ -1102,6 +1199,7 @@ export const BranchesView: React.FC<BranchesViewProps> = ({ onNavigateToStats })
               </p>
               {currentUser?.role === 'admin' && (
                 <button
+                  type="button"
                   onClick={handleOpenAddTeacher}
                   className="mt-2 px-5 py-2.5 bg-[#4A2F18] text-white rounded-xl text-xs font-bold hover:bg-[#382312] shadow-xs cursor-pointer inline-flex items-center gap-2"
                 >
@@ -1215,6 +1313,7 @@ export const BranchesView: React.FC<BranchesViewProps> = ({ onNavigateToStats })
                     {currentUser?.role === 'admin' && (
                       <div className="p-3 bg-[#FBF8F5] border-t border-[#E8DCCF] flex items-center justify-between gap-2">
                         <button
+                          type="button"
                           onClick={() => handleOpenEditTeacher(teacher)}
                           className="flex-1 py-2 px-3 bg-white hover:bg-[#F6EEE4] text-[#4A2F18] border border-[#E8DCCF] rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
                         >
@@ -1223,6 +1322,7 @@ export const BranchesView: React.FC<BranchesViewProps> = ({ onNavigateToStats })
                         </button>
 
                         <button
+                          type="button"
                           onClick={() => updateTeacher(teacher.id, { active: !teacher.active })}
                           title={teacher.active ? 'إيقاف المعلم' : 'تفعيل المعلم'}
                           className={`p-2 rounded-xl border cursor-pointer ${
@@ -1235,6 +1335,7 @@ export const BranchesView: React.FC<BranchesViewProps> = ({ onNavigateToStats })
                         </button>
 
                         <button
+                          type="button"
                           onClick={() => handleDeleteTeacher(teacher.id, teacher.fullName)}
                           title="حذف المعلم"
                           className="p-2 text-red-600 hover:bg-red-50 rounded-xl border border-red-200 cursor-pointer"
@@ -1351,6 +1452,7 @@ export const BranchesView: React.FC<BranchesViewProps> = ({ onNavigateToStats })
 
               {currentUser?.role === 'admin' && (
                 <button
+                  type="button"
                   onClick={handleOpenAddGroup}
                   className="w-full sm:w-auto px-4 py-2 bg-[#4A2F18] hover:bg-[#382312] text-white rounded-xl font-bold flex items-center justify-center gap-1.5 cursor-pointer shadow-xs border border-[#4A2F18]"
                 >
@@ -1374,6 +1476,7 @@ export const BranchesView: React.FC<BranchesViewProps> = ({ onNavigateToStats })
               </p>
               {currentUser?.role === 'admin' && (
                 <button
+                  type="button"
                   onClick={handleOpenAddGroup}
                   className="mt-2 px-5 py-2.5 bg-[#4A2F18] text-white rounded-xl text-xs font-bold hover:bg-[#382312] shadow-xs cursor-pointer inline-flex items-center gap-2"
                 >
@@ -1500,6 +1603,7 @@ export const BranchesView: React.FC<BranchesViewProps> = ({ onNavigateToStats })
 
                     <div className="p-3 bg-[#FBF8F5] border-t border-[#E8DCCF] flex items-center justify-between gap-2">
                       <button
+                        type="button"
                         onClick={() => setViewingGroupStudents(group)}
                         className="py-2 px-3 bg-[#F6EEE4] hover:bg-[#EADDCF] text-[#4A2F18] rounded-xl text-xs font-bold flex items-center justify-center gap-1 cursor-pointer"
                         title="عرض قائمة الطلاب المنتظمين بهذه الحلقة"
@@ -1511,6 +1615,7 @@ export const BranchesView: React.FC<BranchesViewProps> = ({ onNavigateToStats })
                       {currentUser?.role === 'admin' && (
                         <div className="flex items-center gap-1">
                           <button
+                            type="button"
                             onClick={() => handleOpenEditGroup(group)}
                             title="تعديل بيانات الحلقة"
                             className="p-2 text-[#8C6D53] hover:bg-white rounded-lg border border-[#E8DCCF] cursor-pointer"
@@ -1519,6 +1624,7 @@ export const BranchesView: React.FC<BranchesViewProps> = ({ onNavigateToStats })
                           </button>
                           
                           <button
+                            type="button"
                             onClick={() => updateGroup(group.id, { active: !group.active })}
                             title={group.active ? 'إيقاف الحلقة' : 'تفعيل الحلقة'}
                             className={`p-2 rounded-lg border cursor-pointer ${
@@ -1531,6 +1637,7 @@ export const BranchesView: React.FC<BranchesViewProps> = ({ onNavigateToStats })
                           </button>
 
                           <button
+                            type="button"
                             onClick={() => handleDeleteGroup(group.id, group.name)}
                             title="حذف الحلقة"
                             className="p-2 text-red-600 hover:bg-red-50 rounded-lg border border-red-200 cursor-pointer"
@@ -1550,14 +1657,17 @@ export const BranchesView: React.FC<BranchesViewProps> = ({ onNavigateToStats })
 
       {/* MODALS SECTION */}
       {isAddBranchOpen && (
-        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+        <div
+          onClick={(e) => { if (e.target === e.currentTarget) setIsAddBranchOpen(false); }}
+          className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
+        >
           <div className="bg-white w-full max-w-lg rounded-2xl border border-[#E8DCCF] shadow-xl overflow-hidden flex flex-col max-h-[90vh] my-auto">
             <div className="bg-[#4A2F18] p-4 text-white flex items-center justify-between shrink-0">
               <div className="flex items-center gap-2">
                 <Building2 className="w-5 h-5 text-[#D4AF37]" />
                 <h3 className="text-sm font-bold">إضافة فرع مدرسي جديد</h3>
               </div>
-              <button onClick={() => setIsAddBranchOpen(false)} className="text-white hover:text-red-200 font-bold px-2 cursor-pointer">✕</button>
+              <button type="button" onClick={() => setIsAddBranchOpen(false)} className="text-white hover:text-red-200 font-bold px-2 cursor-pointer">✕</button>
             </div>
 
             <form onSubmit={handleCreateBranch} className="p-4 sm:p-5 space-y-3.5 text-xs overflow-y-auto flex-1">
@@ -1664,14 +1774,17 @@ export const BranchesView: React.FC<BranchesViewProps> = ({ onNavigateToStats })
       )}
 
       {editingBranch && (
-        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+        <div
+          onClick={(e) => { if (e.target === e.currentTarget) setEditingBranch(null); }}
+          className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
+        >
           <div className="bg-white w-full max-w-lg rounded-2xl border border-[#E8DCCF] shadow-xl overflow-hidden flex flex-col max-h-[90vh] my-auto">
             <div className="bg-[#4A2F18] p-4 text-white flex items-center justify-between shrink-0">
               <div className="flex items-center gap-2">
                 <Edit3 className="w-5 h-5 text-[#D4AF37]" />
                 <h3 className="text-sm font-bold">تعديل بيانات الفرع: {editingBranch.name}</h3>
               </div>
-              <button onClick={() => setEditingBranch(null)} className="text-white hover:text-red-200 font-bold px-2 cursor-pointer">✕</button>
+              <button type="button" onClick={() => setEditingBranch(null)} className="text-white hover:text-red-200 font-bold px-2 cursor-pointer">✕</button>
             </div>
 
             <form onSubmit={handleUpdateBranch} className="p-4 sm:p-5 space-y-3.5 text-xs overflow-y-auto flex-1">
@@ -1773,7 +1886,10 @@ export const BranchesView: React.FC<BranchesViewProps> = ({ onNavigateToStats })
       )}
 
       {(isAddTeacherOpen || editingTeacher) && (
-        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+        <div
+          onClick={(e) => { if (e.target === e.currentTarget) { setIsAddTeacherOpen(false); setEditingTeacher(null); } }}
+          className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
+        >
           <div className="bg-white w-full max-w-lg rounded-2xl border border-[#E8DCCF] shadow-2xl overflow-hidden flex flex-col max-h-[90vh] my-auto">
             <div className="bg-[#4A2F18] p-4 text-white flex items-center justify-between shrink-0">
               <div className="flex items-center gap-2">
@@ -1783,6 +1899,7 @@ export const BranchesView: React.FC<BranchesViewProps> = ({ onNavigateToStats })
                 </h3>
               </div>
               <button 
+                type="button"
                 onClick={() => { setIsAddTeacherOpen(false); setEditingTeacher(null); }} 
                 className="text-white hover:text-red-200 font-bold px-2 cursor-pointer"
               >
@@ -1912,7 +2029,10 @@ export const BranchesView: React.FC<BranchesViewProps> = ({ onNavigateToStats })
       )}
 
       {(isAddGroupOpen || editingGroup) && (
-        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+        <div
+          onClick={(e) => { if (e.target === e.currentTarget) { setIsAddGroupOpen(false); setEditingGroup(null); } }}
+          className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
+        >
           <div className="bg-white w-full max-w-lg rounded-2xl border border-[#E8DCCF] shadow-2xl overflow-hidden flex flex-col max-h-[90vh] my-auto">
             <div className="bg-[#4A2F18] p-4 text-white flex items-center justify-between shrink-0">
               <div className="flex items-center gap-2">
@@ -1922,6 +2042,7 @@ export const BranchesView: React.FC<BranchesViewProps> = ({ onNavigateToStats })
                 </h3>
               </div>
               <button 
+                type="button"
                 onClick={() => { setIsAddGroupOpen(false); setEditingGroup(null); }} 
                 className="text-white hover:text-red-200 font-bold px-2 cursor-pointer"
               >
@@ -2146,7 +2267,10 @@ export const BranchesView: React.FC<BranchesViewProps> = ({ onNavigateToStats })
       )}
 
       {viewingGroupStudents && (
-        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+        <div
+          onClick={(e) => { if (e.target === e.currentTarget) setViewingGroupStudents(null); }}
+          className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
+        >
           <div className="bg-white w-full max-w-2xl rounded-2xl border border-[#E8DCCF] shadow-2xl overflow-hidden flex flex-col max-h-[85vh] my-auto">
             <div className="bg-[#4A2F18] p-4 text-white flex items-center justify-between shrink-0">
               <div className="flex items-center gap-2.5 min-w-0">
@@ -2159,6 +2283,7 @@ export const BranchesView: React.FC<BranchesViewProps> = ({ onNavigateToStats })
                 </div>
               </div>
               <button 
+                type="button"
                 onClick={() => setViewingGroupStudents(null)} 
                 className="text-white hover:text-red-200 font-bold px-2 cursor-pointer shrink-0"
               >
@@ -2211,6 +2336,7 @@ export const BranchesView: React.FC<BranchesViewProps> = ({ onNavigateToStats })
                 السعة القصوى: {viewingGroupStudents.capacity || 20} طالباً
               </span>
               <button
+                type="button"
                 onClick={() => setViewingGroupStudents(null)}
                 className="px-4 py-1.5 bg-[#4A2F18] text-white rounded-xl font-bold cursor-pointer hover:bg-[#382312]"
               >
