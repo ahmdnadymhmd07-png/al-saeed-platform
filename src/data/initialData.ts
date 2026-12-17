@@ -1,87 +1,86 @@
-import { 
-  Branch, 
-  Department, 
-  Group, 
-  Teacher, 
-  Student, 
-  Family, 
-  StudentAttendance, 
+import {
+  Branch,
+  Department,
+  Group,
+  Teacher,
+  Student,
+  Family,
+  StudentAttendance,
   TeacherAttendance,
-  DisciplineCase, 
-  Due, 
-  Payment, 
-  StoreItem, 
-  Sale, 
-  PointsEntry, 
-  Reward, 
-  RewardGrant, 
-  MessageTemplate, 
-  MessageLog, 
-  AuditLog, 
-  SchoolSettings, 
+  DisciplineCase,
+  Due,
+  Payment,
+  StoreItem,
+  Sale,
+  PointsEntry,
+  Reward,
+  RewardGrant,
+  MessageTemplate,
+  MessageLog,
+  AuditLog,
+  SchoolSettings,
   User,
-  StudentNote
+  StudentNote,
+  FeePlan
 } from '../types';
 import schoolLogo from '../assets/images/school_emblem_logo_1791592999393.jpg';
 
 export const OFFICIAL_SCHOOL_LOGO = schoolLogo;
 
-// 1. الفروع الأساسية (مفرغة إلا من الفرع الرئيسي)
+const todayIsoDate = new Date().toISOString().split('T')[0];
+
+// 1. الفروع الأساسية
 export const initialBranches: Branch[] = [
-  { 
-    id: 'b1', 
-    name: 'الفرع الرئيسي — مدرسة السعيد', 
-    address: 'المقر الرئيسي', 
-    phone: '', 
+  {
+    id: 'b1',
+    name: 'الفرع الرئيسي — مدرسة السعيد',
+    address: 'المقر الرئيسي',
+    phone: '',
     managerName: 'م/ أحمد نادي',
     city: '',
     capacity: 200,
-    establishedDate: new Date().toISOString().split('T')[0],
+    establishedDate: todayIsoDate,
     notes: 'المقر الرئيسي لإدارة الحلقات والمنصة',
-    active: true 
+    active: true
   }
 ];
 
-// 2. حسابات المستخدمين (حسابك كمدير رئيسي فقط)
+// 2. حسابات المستخدمين الأولية
 export const initialUsers: User[] = [
-  { 
-    id: 'u1', 
-    username: 'admin', 
-    fullName: 'م/ أحمد نادي', 
-    role: 'admin', 
-    branchIds: ['all'], 
-    phone: '', 
-    password: 'admin', 
-    active: true 
+  {
+    id: 'u1',
+    username: 'admin',
+    fullName: 'م/ أحمد نادي',
+    role: 'admin',
+    branchIds: ['all'],
+    phone: '',
+    password: 'admin',
+    active: true
   }
 ];
 
-// 3. الأقسام (التحفيظ واللقاء التربوي فقط)
+// 3. الأقسام التعليمية الأساسية
 export const initialDepartments: Department[] = [
   { id: 'tahfeez', code: 'THF', name: 'قسم التحفيظ القرآني', pointsPerSession: 1, active: true },
   { id: 'tarbawi', code: 'TRB', name: 'قسم لقاء الجمعة (التربوي)', pointsPerSession: 1, active: true }
 ];
 
-// 4. المعلمون (مفرغة للبيانات الحقيقية)
+// 4. المعلمون، الحلقات، الأسر، والطلاب (مفرغة للبيانات الحقيقية)
 export const initialTeachers: Teacher[] = [];
-
-// 5. المجموعات والحلقات (مفرغة للبيانات الحقيقية)
 export const initialGroups: Group[] = [];
-
-// 6. الأسر والطلاب (مفرغة)
 export const initialFamilies: Family[] = [];
 export const initialStudents: Student[] = [];
 
-// 7. حالات الانضباط والرسوم (مفرغة)
+// 5. حالات الانضباط وخطط الرسوم
 export const initialDisciplineCases: DisciplineCase[] = [];
 
-export const defaultFeePlans = [
-  { stage: 'primary' as const, stageNameAr: 'المرحلة الابتدائية', monthlyAmount: 50, dueDay: 10, graceDays: 5 },
-  { stage: 'prep' as const, stageNameAr: 'المرحلة الإعدادية', monthlyAmount: 65, dueDay: 10, graceDays: 5 },
-  { stage: 'secondary_up' as const, stageNameAr: 'المرحلة الثانوية فما فوق', monthlyAmount: 80, dueDay: 10, graceDays: 5 },
+export const defaultFeePlans: FeePlan[] = [
+  { stage: 'primary', stageNameAr: 'المرحلة الابتدائية', monthlyAmount: 50, dueDay: 10, graceDays: 5 },
+  { stage: 'prep', stageNameAr: 'المرحلة الإعدادية', monthlyAmount: 65, dueDay: 10, graceDays: 5 },
+  { stage: 'secondary_up', stageNameAr: 'المرحلة الثانوية فما فوق', monthlyAmount: 80, dueDay: 10, graceDays: 5 }
 ];
 
-// 8. إعدادات المنصة المحدثة باسمك
+// 6. إعدادات المنصة والسياسات
 export const initialSettings: SchoolSettings = {
   associationName: 'مدرسة السعيد للقرآن الكريم',
   schoolName: 'منصة السعيد',
@@ -94,7 +93,7 @@ export const initialSettings: SchoolSettings = {
   absenceThresholds: {
     level1: 6,
     level2: 8,
-    level3: 10,
+    level3: 10
   },
   absenceFineAmount: 50,
   suspensionMonths: 2,
@@ -111,18 +110,18 @@ export const initialSettings: SchoolSettings = {
 export const initialDues: Due[] = [];
 export const initialPayments: Payment[] = [];
 
-// 9. عناوين المتجر (يمكنك تفريغها إذا أردت بوضع [] )
+// 7. أصناف المتجر والمبيعات
 export const initialStoreItems: StoreItem[] = [
   { id: 'item1', branchId: 'b1', name: 'دفتر المتابعة والواجبات', type: 'notebook', unitPrice: 15, stock: 100, active: true },
-  { id: 'mushaf1', branchId: 'b1', name: 'مصحف الحفظ الملون', type: 'mushaf', unitPrice: 75, stock: 50, active: true },
+  { id: 'mushaf1', branchId: 'b1', name: 'مصحف الحفظ الملون', type: 'mushaf', unitPrice: 75, stock: 50, active: true }
 ];
 
 export const initialSales: Sale[] = [];
 
-// 10. الجوائز والنقاط
+// 8. الجوائز، النقاط، الحضور، والملاحظات
 export const initialRewards: Reward[] = [
   { id: 'rw1', title: 'هدية تحفيزية تشجيعية', threshold: 20, description: 'أدوات مدرسية تشجيعاً للمواظبة', active: true },
-  { id: 'rw2', title: 'مصحف التجويد وشهادة تقدير', threshold: 40, description: 'شهادة تقدير مع جائزة عينية', active: true },
+  { id: 'rw2', title: 'مصحف التجويد وشهادة تقدير', threshold: 40, description: 'شهادة تقدير مع جائزة عينية', active: true }
 ];
 
 export const initialRewardGrants: RewardGrant[] = [];
@@ -131,7 +130,7 @@ export const initialPointsLedger: PointsEntry[] = [];
 export const initialTeacherAttendance: TeacherAttendance[] = [];
 export const initialStudentNotes: StudentNote[] = [];
 
-// 11. قوالب رسائل الواتساب العامة
+// 9. قوالب رسائل الواتساب العامة
 export const initialMessageTemplates: MessageTemplate[] = [
   {
     id: 'tpl_absent',
@@ -155,7 +154,7 @@ export const initialMessageTemplates: MessageTemplate[] = [
 
 export const initialMessageLogs: MessageLog[] = [];
 
-// 12. سجل الأحداث الأولي باسمك
+// 10. سجل الأحداث الأولي
 export const initialAuditLogs: AuditLog[] = [
   {
     id: 'al1',
