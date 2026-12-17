@@ -1,4 +1,4 @@
-import { supabase, ensureSupabaseSession } from './supabase';
+import { supabase, ensureSupabaseSession, isSupabaseConfigured } from './supabase';
 import {
   Branch,
   User,
@@ -42,7 +42,7 @@ const SAFE_SELECT_COLUMNS: Record<string, string> = {
 // =========================================================================
 const OFFLINE_QUEUE_KEY = 'alsaeed_offline_sync_queue';
 
-interface QueueItem {
+export interface QueueItem {
   id: string;
   tableName: string;
   action: 'upsert' | 'delete';
@@ -50,10 +50,38 @@ interface QueueItem {
   timestamp: number;
 }
 
+export interface SyncQueueResult {
+  processed: number;
+  failed: number;
+  remaining: number;
+}
+
+type SyncListener = (result: SyncQueueResult) => void;
+const syncListeners = new Set<SyncListener>();
+
+export function subscribeToSyncQueue(listener: SyncListener): () => void {
+  syncListeners.add(listener);
+  return () => {
+    syncListeners.delete(listener);
+  };
+}
+
+function notifySyncListeners(result: SyncQueueResult) {
+  syncListeners.forEach((fn) => {
+    try {
+      fn(result);
+    } catch {
+      // ignore listener errors
+    }
+  });
+}
+
 function getOfflineQueue(): QueueItem[] {
   try {
+    if (typeof localStorage === 'undefined') return [];
     const data = localStorage.getItem(OFFLINE_QUEUE_KEY);
-    return data ? JSON.parse(data) : [];
+    const parsed = data ? JSON.parse(data) : [];
+    return Array.isArray(parsed) ? parsed : [];
   } catch {
     return [];
   }
@@ -61,6 +89,7 @@ function getOfflineQueue(): QueueItem[] {
 
 function saveOfflineQueue(queue: QueueItem[]) {
   try {
+    if (typeof localStorage === 'undefined') return;
     localStorage.setItem(OFFLINE_QUEUE_KEY, JSON.stringify(queue));
   } catch (err) {
     console.error('Failed to save offline queue', err);
@@ -69,52 +98,70 @@ function saveOfflineQueue(queue: QueueItem[]) {
 
 function addToOfflineQueue(tableName: string, action: 'upsert' | 'delete', record: any) {
   const queue = getOfflineQueue();
+  const recordId = record?.id || `q_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
   const newItem: QueueItem = {
-    id: record.id || 'q_' + Date.now() + Math.random().toString(36).substring(2, 5),
+    id: recordId,
     tableName,
     action,
-    record,
+    record: action === 'delete' ? { id: recordId } : { ...record, id: recordId },
     timestamp: Date.now()
   };
-  
-  const filtered = queue.filter(q => !(q.tableName === tableName && q.record.id === record.id));
+
+  const filtered = queue.filter((q) => !(q.tableName === tableName && q.record?.id === recordId));
   filtered.push(newItem);
   saveOfflineQueue(filtered);
-  console.log(`[Offline Queue] تم حفظ العملية محلياً لجدول "${tableName}" لعدم توفر إنترنت.`);
+  console.log(`[Offline Queue] تم حفظ العملية (${action}) محلياً لجدول "${tableName}".`);
 }
 
-export async function processOfflineQueue(): Promise<{ processed: number; failed: number }> {
-  if (typeof navigator !== 'undefined' && !navigator.onLine) return { processed: 0, failed: 0 };
-  
-  const queue = getOfflineQueue();
-  if (queue.length === 0) return { processed: 0, failed: 0 };
+export async function processOfflineQueue(): Promise<SyncQueueResult> {
+  const currentQueue = getOfflineQueue();
+  if (!isSupabaseConfigured || !supabase) {
+    return { processed: 0, failed: 0, remaining: currentQueue.length };
+  }
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    return { processed: 0, failed: 0, remaining: currentQueue.length };
+  }
+  if (currentQueue.length === 0) {
+    return { processed: 0, failed: 0, remaining: 0 };
+  }
 
   await ensureSupabaseSession();
 
-  console.log(`[Offline Sync] بدء مزامنة ${queue.length} عنصر مع Supabase...`);
+  console.log(`[Offline Sync] بدء مزامنة ${currentQueue.length} عنصر مع Supabase...`);
   let processed = 0;
   let failed = 0;
   const remainingQueue: QueueItem[] = [];
 
-  for (const item of queue) {
+  for (const item of currentQueue) {
     try {
       if (item.action === 'upsert') {
-        const { error } = await supabase.from(item.tableName).upsert(item.record);
+        const { error } = await supabase
+          .from(item.tableName)
+          .upsert(item.record, { onConflict: 'id' });
         if (error) throw error;
       } else if (item.action === 'delete') {
-        const { error } = await supabase.from(item.tableName).delete().eq('id', item.record.id);
+        const { error } = await supabase
+          .from(item.tableName)
+          .delete()
+          .eq('id', item.record.id);
         if (error) throw error;
       }
       processed++;
     } catch (err) {
-      console.error(`[Offline Sync Error] فشل رفع عنصر من جدول ${item.tableName}:`, err);
+      console.error(`[Offline Sync Error] فشل مزامنة عنصر من جدول ${item.tableName}:`, err);
       failed++;
       remainingQueue.push(item);
     }
   }
 
   saveOfflineQueue(remainingQueue);
-  return { processed, failed };
+  const result: SyncQueueResult = {
+    processed,
+    failed,
+    remaining: remainingQueue.length
+  };
+  notifySyncListeners(result);
+  return result;
 }
 
 if (typeof window !== 'undefined') {
@@ -129,6 +176,7 @@ if (typeof window !== 'undefined') {
 // =========================================================================
 
 export async function verifyStaffLoginRpc(identifier: string, password: string): Promise<User | null> {
+  if (!supabase || !isSupabaseConfigured) return null;
   try {
     await ensureSupabaseSession();
     const { data, error } = await supabase.rpc('verify_staff_login', {
@@ -145,6 +193,7 @@ export async function verifyStaffLoginRpc(identifier: string, password: string):
 }
 
 export async function isMasterPinConfiguredRpc(): Promise<boolean> {
+  if (!supabase || !isSupabaseConfigured) return false;
   try {
     await ensureSupabaseSession();
     const { data, error } = await supabase.rpc('is_master_pin_configured');
@@ -156,6 +205,7 @@ export async function isMasterPinConfiguredRpc(): Promise<boolean> {
 }
 
 export async function verifyMasterPinRpc(pin: string): Promise<boolean> {
+  if (!supabase || !isSupabaseConfigured) return false;
   try {
     await ensureSupabaseSession();
     const { data, error } = await supabase.rpc('verify_master_pin', { p_pin: pin });
@@ -171,6 +221,7 @@ export async function resetStaffPasswordWithPinRpc(
   pin: string,
   newPassword: string
 ): Promise<boolean> {
+  if (!supabase || !isSupabaseConfigured) return false;
   try {
     await ensureSupabaseSession();
     const { data, error } = await supabase.rpc('reset_staff_password_with_pin', {
@@ -198,10 +249,10 @@ export const mappers = {
       phone: b.phone || '',
       manager_name: b.managerName || null,
       city: b.city || null,
-      capacity: b.capacity || 100,
+      capacity: Number(b.capacity) || 100,
       established_date: b.establishedDate || null,
       notes: b.notes || null,
-      active: b.active
+      active: Boolean(b.active)
     }),
     fromDb: (r: any): Branch => ({
       id: r.id,
@@ -210,7 +261,7 @@ export const mappers = {
       phone: r.phone || '',
       managerName: r.manager_name || undefined,
       city: r.city || undefined,
-      capacity: r.capacity || 100,
+      capacity: Number(r.capacity) || 100,
       establishedDate: r.established_date || undefined,
       notes: r.notes || undefined,
       active: Boolean(r.active)
@@ -228,9 +279,8 @@ export const mappers = {
         branch_ids: u.branchIds,
         allowed_modules: u.allowedModules || null,
         phone: u.phone || null,
-        active: u.active
+        active: Boolean(u.active)
       };
-      // نُرسل كلمة المرور فقط إذا تم تحديدها أو تغييرها صراحةً حتى لا نمسح الكلمة المحفوظة في القاعدة
       if (u.password && u.password.trim() !== '') {
         payload.password = u.password.trim();
       }
@@ -255,14 +305,14 @@ export const mappers = {
       id: d.id,
       code: d.code,
       name: d.name,
-      points_per_session: d.pointsPerSession,
-      active: d.active
+      points_per_session: Number(d.pointsPerSession) || 1,
+      active: Boolean(d.active)
     }),
     fromDb: (r: any): Department => ({
       id: r.id,
       code: r.code,
       name: r.name,
-      pointsPerSession: r.points_per_session || 1,
+      pointsPerSession: Number(r.points_per_session) || 1,
       active: Boolean(r.active)
     })
   },
@@ -274,7 +324,7 @@ export const mappers = {
       phone: t.phone || '',
       branch_id: t.branchId,
       department_ids: t.departmentIds,
-      active: t.active,
+      active: Boolean(t.active),
       notes: t.notes || null
     }),
     fromDb: (r: any): Teacher => ({
@@ -298,9 +348,9 @@ export const mappers = {
       days: g.days,
       start_time: g.startTime,
       end_time: g.endTime,
-      capacity: g.capacity || 20,
+      capacity: Number(g.capacity) || 20,
       year: g.year,
-      active: g.active
+      active: Boolean(g.active)
     }),
     fromDb: (r: any): Group => ({
       id: r.id,
@@ -311,7 +361,7 @@ export const mappers = {
       days: Array.isArray(r.days) ? r.days : [],
       startTime: r.start_time,
       endTime: r.end_time,
-      capacity: r.capacity || 20,
+      capacity: Number(r.capacity) || 20,
       year: r.year,
       active: Boolean(r.active)
     })
@@ -334,7 +384,7 @@ export const mappers = {
 
   student: {
     toDb: (s: Student) => {
-      const validFamilyId = (s.familyId && s.familyId.startsWith('fam_')) ? s.familyId : null;
+      const validFamilyId = s.familyId && s.familyId.startsWith('fam_') ? s.familyId : null;
 
       return {
         id: s.id,
@@ -346,25 +396,25 @@ export const mappers = {
         grade: s.grade,
         stage: s.stage,
         guardian_phone: s.guardianPhone,
-        is_orphan: s.isOrphan,
+        is_orphan: Boolean(s.isOrphan),
         fee_mode: s.feeMode,
-        fee_discount_amount: s.feeDiscountAmount,
+        fee_discount_amount: Number(s.feeDiscountAmount) || 0,
         fee_reason: s.feeReason || null,
         family_id: validFamilyId,
         join_date: s.joinDate,
         status: s.status,
         dropped_reason: s.droppedReason || null,
         dropped_date: s.droppedDate || null,
-        agreement_accepted: s.agreementAccepted,
+        agreement_accepted: Boolean(s.agreementAccepted),
         agreement_date: s.agreementDate,
-        tahfeez_group_id: s.tahfeezGroupId,
-        tarbawi_group_id: s.tarbawiGroupId,
+        tahfeez_group_id: s.tahfeezGroupId || null,
+        tarbawi_group_id: s.tarbawiGroupId || null,
         notes: s.notes || null
       };
     },
     fromDb: (r: any): Student => {
       const rawGender = String(r.gender || '').replace(/['"]/g, '').trim().toLowerCase();
-      
+
       let cleanGender: 'male' | 'female' = 'male';
       if (rawGender === 'female' || rawGender === 'أنثى' || rawGender === 'أنثي') {
         cleanGender = 'female';
@@ -406,8 +456,8 @@ export const mappers = {
         droppedDate: r.dropped_date || undefined,
         agreementAccepted: Boolean(r.agreement_accepted),
         agreementDate: r.agreement_date || '',
-        tahfeezGroupId: r.tahfeez_group_id || 'g1',
-        tarbawiGroupId: r.tarbawi_group_id || 'g5',
+        tahfeezGroupId: r.tahfeez_group_id || undefined,
+        tarbawiGroupId: r.tarbawi_group_id || undefined,
         notes: r.notes || undefined,
         createdAt: r.created_at || new Date().toISOString(),
         updatedAt: r.updated_at || new Date().toISOString()
@@ -450,9 +500,9 @@ export const mappers = {
       status: a.status,
       check_in: a.checkIn || null,
       check_out: a.checkOut || null,
-      late_minutes: a.lateMinutes || 0,
-      early_leave_minutes: a.earlyLeaveMinutes || 0,
-      worked_minutes: a.workedMinutes || 0,
+      late_minutes: Number(a.lateMinutes) || 0,
+      early_leave_minutes: Number(a.earlyLeaveMinutes) || 0,
+      worked_minutes: Number(a.workedMinutes) || 0,
       excuse_reason: a.excuseReason || null,
       source: a.source || 'register',
       entered_by: a.enteredBy || null
@@ -465,9 +515,9 @@ export const mappers = {
       status: r.status || 'present',
       checkIn: r.check_in || undefined,
       checkOut: r.check_out || undefined,
-      lateMinutes: r.late_minutes || 0,
-      earlyLeaveMinutes: r.early_leave_minutes || 0,
-      workedMinutes: r.worked_minutes || 0,
+      lateMinutes: Number(r.late_minutes) || 0,
+      earlyLeaveMinutes: Number(r.early_leave_minutes) || 0,
+      workedMinutes: Number(r.worked_minutes) || 0,
       excuseReason: r.excuse_reason || undefined,
       source: r.source || 'register',
       enteredBy: r.entered_by || 'مشرفة الغياب',
@@ -483,7 +533,7 @@ export const mappers = {
       month: c.month,
       level: c.level,
       status: c.status,
-      absence_count: c.absenceCount,
+      absence_count: Number(c.absenceCount) || 0,
       guardian_attended_at: c.guardianAttendedAt || null,
       guardian_name: c.guardianName || null,
       fine_due_id: c.fineDueId || null,
@@ -500,7 +550,7 @@ export const mappers = {
       month: r.month,
       level: (r.level || 1) as 1 | 2 | 3,
       status: r.status || 'open',
-      absenceCount: r.absence_count || 0,
+      absenceCount: Number(r.absence_count) || 0,
       guardianAttendedAt: r.guardian_attended_at || undefined,
       guardianName: r.guardian_name || undefined,
       fineDueId: r.fine_due_id || undefined,
@@ -542,11 +592,11 @@ export const mappers = {
       student_id: d.studentId,
       month: d.month,
       kind: d.kind,
-      gross_amount: d.grossAmount,
-      orphan_discount: d.orphanDiscount,
-      sibling_discount: d.siblingDiscount,
-      amount: d.amount,
-      paid_amount: d.paidAmount,
+      gross_amount: Number(d.grossAmount) || 0,
+      orphan_discount: Number(d.orphanDiscount) || 0,
+      sibling_discount: Number(d.siblingDiscount) || 0,
+      amount: Number(d.amount) || 0,
+      paid_amount: Number(d.paidAmount) || 0,
       status: d.status,
       discipline_case_id: d.disciplineCaseId || null,
       due_date: d.dueDate
@@ -575,7 +625,7 @@ export const mappers = {
       branch_id: p.branchId,
       due_id: p.dueId,
       student_id: p.studentId,
-      amount: p.amount,
+      amount: Number(p.amount) || 0,
       date: p.date,
       method: p.method,
       receipt_no: p.receiptNo,
@@ -604,10 +654,10 @@ export const mappers = {
       branch_id: s.branchId,
       name: s.name,
       type: s.type,
-      unit_price: s.unitPrice,
-      stock: s.stock,
+      unit_price: Number(s.unitPrice) || 0,
+      stock: Number(s.stock) || 0,
       description: s.description || null,
-      active: s.active
+      active: Boolean(s.active)
     }),
     fromDb: (r: any): StoreItem => ({
       id: r.id,
@@ -629,9 +679,9 @@ export const mappers = {
       item_name: s.itemName,
       student_id: s.studentId || null,
       student_name: s.studentName || null,
-      quantity: s.quantity,
-      unit_price: s.unitPrice,
-      total: s.total,
+      quantity: Number(s.quantity) || 1,
+      unit_price: Number(s.unitPrice) || 0,
+      total: Number(s.total) || 0,
       date: s.date,
       receipt_no: s.receiptNo,
       user_id: s.userId
@@ -657,7 +707,7 @@ export const mappers = {
       id: p.id,
       student_id: p.studentId,
       department_id: p.departmentId || null,
-      points: p.points,
+      points: Number(p.points) || 0,
       reason: p.reason,
       source_attendance_id: p.sourceAttendanceId || null,
       note: p.note || null,
@@ -679,9 +729,9 @@ export const mappers = {
     toDb: (rw: Reward) => ({
       id: rw.id,
       title: rw.title,
-      threshold: rw.threshold,
+      threshold: Number(rw.threshold) || 20,
       description: rw.description || '',
-      active: rw.active
+      active: Boolean(rw.active)
     }),
     fromDb: (r: any): Reward => ({
       id: r.id,
@@ -698,9 +748,9 @@ export const mappers = {
       student_id: g.studentId,
       reward_id: g.rewardId || null,
       reward_title: g.rewardTitle,
-      points_cost: g.pointsCost,
+      points_cost: Number(g.pointsCost) || 0,
       earned_at: g.earnedAt,
-      delivered: g.delivered,
+      delivered: Boolean(g.delivered),
       delivered_at: g.deliveredAt || null,
       delivered_by: g.deliveredBy || null
     }),
@@ -783,13 +833,13 @@ export const mappers = {
         email: s.email,
         address: s.address,
         fee_plans: s.feePlans,
-        sibling_discount_amount: s.siblingDiscountAmount,
+        sibling_discount_amount: Number(s.siblingDiscountAmount) || 0,
         absence_thresholds: s.absenceThresholds,
-        absence_fine_amount: s.absenceFineAmount,
-        suspension_months: s.suspensionMonths,
-        due_day: s.dueDay,
-        grace_days: s.graceDays,
-        send_excused_absent_whats_app: s.sendExcusedAbsentWhatsApp,
+        absence_fine_amount: Number(s.absenceFineAmount) || 0,
+        suspension_months: Number(s.suspensionMonths) || 2,
+        due_day: Number(s.dueDay) || 10,
+        grace_days: Number(s.graceDays) || 5,
+        send_excused_absent_whats_app: Boolean(s.sendExcusedAbsentWhatsApp),
         terms_text: s.termsText,
         report_header_title: s.reportHeaderTitle || null,
         report_subtitle: s.reportSubtitle || null,
@@ -801,7 +851,6 @@ export const mappers = {
         report_stamp_text: s.reportStampText || null,
         report_gate_notes: s.reportGateNotes || null
       };
-      // نرسل رمز الإدارة السري فقط عند تعديله من صفحة الإعدادات
       if (s.masterAdminPin !== undefined) {
         payload.master_admin_pin = s.masterAdminPin.trim() || null;
       }
@@ -845,6 +894,7 @@ export async function fetchTable<T>(
   fallback: T[]
 ): Promise<T[]> {
   try {
+    if (!supabase || !isSupabaseConfigured) return fallback;
     if (typeof navigator !== 'undefined' && !navigator.onLine) return fallback;
 
     await ensureSupabaseSession();
@@ -854,7 +904,7 @@ export async function fetchTable<T>(
       console.warn(`[Supabase] Error fetching "${tableName}": ${error.message}`);
       return fallback;
     }
-    if (data && data.length > 0) {
+    if (Array.isArray(data) && data.length > 0) {
       return data.map(fromDb);
     }
     return fallback;
@@ -869,6 +919,11 @@ export async function fetchTable<T>(
  */
 export async function upsertRecord(tableName: string, record: any): Promise<boolean> {
   try {
+    if (!supabase || !isSupabaseConfigured) {
+      addToOfflineQueue(tableName, 'upsert', record);
+      return false;
+    }
+
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
       addToOfflineQueue(tableName, 'upsert', record);
       return true;
@@ -896,8 +951,13 @@ export async function upsertRecord(tableName: string, record: any): Promise<bool
 export async function insertBatch(tableName: string, records: any[]): Promise<boolean> {
   if (!records || records.length === 0) return true;
   try {
+    if (!supabase || !isSupabaseConfigured) {
+      records.forEach((r) => addToOfflineQueue(tableName, 'upsert', r));
+      return false;
+    }
+
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
-      records.forEach(r => addToOfflineQueue(tableName, 'upsert', r));
+      records.forEach((r) => addToOfflineQueue(tableName, 'upsert', r));
       return true;
     }
 
@@ -908,13 +968,13 @@ export async function insertBatch(tableName: string, records: any[]): Promise<bo
 
     if (error) {
       console.warn(`[Supabase Batch Error] تحويل الدفعة للطابور المحلي:`, error.message, error.details || '');
-      records.forEach(r => addToOfflineQueue(tableName, 'upsert', r));
+      records.forEach((r) => addToOfflineQueue(tableName, 'upsert', r));
       return false;
     }
     return true;
   } catch (err: any) {
     console.warn(`[Supabase Batch Exception] تحويل الدفعة للطابور المحلي:`, err);
-    records.forEach(r => addToOfflineQueue(tableName, 'upsert', r));
+    records.forEach((r) => addToOfflineQueue(tableName, 'upsert', r));
     return false;
   }
 }
@@ -924,6 +984,11 @@ export async function insertBatch(tableName: string, records: any[]): Promise<bo
  */
 export async function deleteRecord(tableName: string, id: string): Promise<boolean> {
   try {
+    if (!supabase || !isSupabaseConfigured) {
+      addToOfflineQueue(tableName, 'delete', { id });
+      return false;
+    }
+
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
       addToOfflineQueue(tableName, 'delete', { id });
       return true;
@@ -934,13 +999,13 @@ export async function deleteRecord(tableName: string, id: string): Promise<boole
     if (error) {
       console.warn(`[Supabase Delete Error] تحويل عملية الحذف للطابور:`, error.message);
       addToOfflineQueue(tableName, 'delete', { id });
-      return true;
+      return false;
     }
     return true;
   } catch (err: any) {
     console.warn(`[Supabase Delete Exception] تحويل الحذف للطابور:`, err);
     addToOfflineQueue(tableName, 'delete', { id });
-    return true;
+    return false;
   }
 }
 
@@ -949,5 +1014,5 @@ export function getPendingSyncCount(): number {
 }
 
 export function hasPendingChangesForTable(tableName: string): boolean {
-  return getOfflineQueue().some(item => item.tableName === tableName);
+  return getOfflineQueue().some((item) => item.tableName === tableName);
 }
