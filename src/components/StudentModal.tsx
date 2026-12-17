@@ -1,15 +1,14 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
 import { Student } from '../types';
-import { formatTime12h } from './BranchesView';
-import { 
-  User, 
-  Calendar, 
-  DollarSign, 
-  Award, 
-  AlertTriangle, 
-  FileText, 
-  ShieldAlert, 
+import {
+  User,
+  Calendar,
+  DollarSign,
+  Award,
+  AlertTriangle,
+  FileText,
+  ShieldAlert,
   Printer,
   PhoneCall
 } from 'lucide-react';
@@ -19,6 +18,19 @@ interface StudentModalProps {
   onClose: () => void;
   onPrintAdmissionSlip: (student: Student) => void;
 }
+
+const formatTime12h = (timeStr?: string): string => {
+  if (!timeStr) return '';
+  const trimmed = timeStr.trim();
+  const parts = trimmed.split(':');
+  if (parts.length < 2) return trimmed;
+  const hours = Number(parts[0]);
+  const minutes = parts[1].slice(0, 2);
+  if (Number.isNaN(hours)) return trimmed;
+  const period = hours >= 12 ? 'م' : 'ص';
+  const hour12 = hours % 12 === 0 ? 12 : hours % 12;
+  return `${hour12}:${minutes} ${period}`;
+};
 
 // توحيد الحروف العربية لتجنب أخطاء مطابقة أسماء الإخوة (أ/إ/آ -> ا ، ة -> ه)
 const normalizeArabicName = (name: string): string => {
@@ -31,20 +43,20 @@ const normalizeArabicName = (name: string): string => {
 };
 
 export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, onPrintAdmissionSlip }) => {
-  const { 
+  const {
     students = [],
     branches = [],
-    groups = [], 
-    teachers = [], 
-    studentAttendance = [], 
-    dues = [], 
-    payments = [], 
-    rewardGrants = [], 
-    disciplineCases = [], 
-    studentNotes = [], 
-    addStudentNote, 
-    checkStudentBan, 
-    getStudentAbsenceCountThisMonth, 
+    groups = [],
+    teachers = [],
+    studentAttendance = [],
+    dues = [],
+    payments = [],
+    rewardGrants = [],
+    disciplineCases = [],
+    studentNotes = [],
+    addStudentNote,
+    checkStudentBan,
+    getStudentAbsenceCountThisMonth,
     getStudentPoints
   } = useApp();
 
