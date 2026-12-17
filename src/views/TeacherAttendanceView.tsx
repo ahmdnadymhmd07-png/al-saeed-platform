@@ -1,17 +1,29 @@
 import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import { useApp } from '../context/AppContext';
 import { TeacherAttendanceSource, Group, TeacherAttendance } from '../types';
-import { TimePicker12h, formatTime12h } from './BranchesView';
-import { 
-  Check, 
-  Save, 
+import { TimePicker12h } from './BranchesView';
+import {
+  Check,
+  Save,
   UserCheck,
   Search,
   X,
   Clock
 } from 'lucide-react';
 
-// دالة مساعدة لتطبيع النص العربي لتسهيل البحث ومطابقة الأيام (أ/إ/آ -> ا، ى -> ي، ة -> ه)
+const formatTime12h = (timeStr?: string): string => {
+  if (!timeStr) return '';
+  const trimmed = timeStr.trim();
+  const parts = trimmed.split(':');
+  if (parts.length < 2) return trimmed;
+  const hours = Number(parts[0]);
+  const minutes = parts[1].slice(0, 2);
+  if (Number.isNaN(hours)) return trimmed;
+  const period = hours >= 12 ? 'م' : 'ص';
+  const hour12 = hours % 12 === 0 ? 12 : hours % 12;
+  return `${hour12}:${minutes} ${period}`;
+};
+
 const normalizeArabicSearch = (text: string): string => {
   return String(text || '')
     .toLowerCase()
@@ -23,7 +35,6 @@ const normalizeArabicSearch = (text: string): string => {
     .trim();
 };
 
-// تحويل وقت HH:mm إلى دقائق من بداية اليوم للمقارنة الدقيقة (وليس ترتيب نصوص فقط)
 const timeToMinutes = (timeStr?: string): number | null => {
   if (!timeStr || !timeStr.includes(':')) return null;
   const [hStr, mStr] = timeStr.split(':');
@@ -33,7 +44,6 @@ const timeToMinutes = (timeStr?: string): number | null => {
   return h * 60 + m;
 };
 
-// التاريخ المحلي بصيغة YYYY-MM-DD (لتجنب فرق توقيت UTC بعد منتصف الليل)
 const getLocalTodayISO = (): string => {
   const now = new Date();
   const y = now.getFullYear();
@@ -42,7 +52,6 @@ const getLocalTodayISO = (): string => {
   return `${y}-${m}-${d}`;
 };
 
-// دالة مرنة لمطابقة يوم الحلقة مع اليوم المختار بغض النظر عن الهمزات (الإثنين / الاثنين، الأحد / الاحد)
 const groupRunsOnDay = (groupDays: string[] | string | undefined, targetDayArabic: string): boolean => {
   if (!groupDays || !targetDayArabic) return false;
   const targetNorm = normalizeArabicSearch(targetDayArabic);
@@ -58,13 +67,13 @@ interface TeacherEntryState {
 }
 
 export const TeacherAttendanceView: React.FC = () => {
-  const { 
-    teachers = [], 
-    groups = [], 
-    teacherAttendance = [], 
-    saveTeacherAttendance, 
-    selectedBranchId, 
-    currentUser 
+  const {
+    teachers = [],
+    groups = [],
+    teacherAttendance = [],
+    saveTeacherAttendance,
+    selectedBranchId,
+    currentUser
   } = useApp();
 
   const [selectedDate, setSelectedDate] = useState<string>(() => getLocalTodayISO());
@@ -73,7 +82,6 @@ export const TeacherAttendanceView: React.FC = () => {
   const [teacherSearchQuery, setTeacherSearchQuery] = useState<string>('');
   const [isSaving, setIsSaving] = useState<boolean>(false);
 
-  // 1. تحديد اسم اليوم باللغة العربية بناءً على التاريخ المحدد
   const selectedDayName = useMemo(() => {
     if (!selectedDate) return '';
     const [y, m, d] = selectedDate.split('-').map(Number);
@@ -82,7 +90,6 @@ export const TeacherAttendanceView: React.FC = () => {
     return days[dateObj.getDay()] || '';
   }, [selectedDate]);
 
-  // فهرس حلقات اليوم لكل معلم O(1)
   const teacherGroupsTodayMap = useMemo(() => {
     const map = new Map<string, Group[]>();
     for (let i = 0; i < groups.length; i++) {
@@ -99,7 +106,6 @@ export const TeacherAttendanceView: React.FC = () => {
     return map;
   }, [groups, selectedDayName]);
 
-  // سحب موعد الحضور والانصراف مباشرة من مواعيد حلقات المعلم في اليوم المختار
   const getDefaultTimesForTeacher = useCallback(
     (teacherId: string): { checkIn: string; checkOut: string } => {
       const todayGroups = teacherGroupsTodayMap.get(teacherId) || [];
@@ -130,7 +136,6 @@ export const TeacherAttendanceView: React.FC = () => {
     [teacherGroupsTodayMap]
   );
 
-  // 2. تصفية المعلمين: يظهر المعلم النشط الذي لديه مجموعة/حلقة مجدولة في يوم التاريخ المحدد
   const branchTeachers = useMemo(() => {
     return teachers.filter(teacher => {
       if (selectedBranchId !== 'all' && teacher.branchId !== selectedBranchId) return false;
@@ -139,7 +144,6 @@ export const TeacherAttendanceView: React.FC = () => {
     });
   }, [teachers, selectedBranchId, teacherGroupsTodayMap]);
 
-  // فهرس ترتيب المعلمين O(1)
   const teacherRankMap = useMemo(() => {
     const map = new Map<string, number>();
     for (let i = 0; i < branchTeachers.length; i++) {
@@ -148,7 +152,6 @@ export const TeacherAttendanceView: React.FC = () => {
     return map;
   }, [branchTeachers]);
 
-  // فهرس سجلات حضور المعلمين للتاريخ المحدد O(1)
   const attendanceForDateMap = useMemo(() => {
     const map = new Map<string, TeacherAttendance>();
     for (let i = 0; i < teacherAttendance.length; i++) {
@@ -160,7 +163,6 @@ export const TeacherAttendanceView: React.FC = () => {
     return map;
   }, [teacherAttendance, selectedDate]);
 
-  // 3. تصفية المعلمين المعروضين حسب خانة البحث
   const filteredTeachers = useMemo(() => {
     const q = normalizeArabicSearch(teacherSearchQuery);
     const rawQ = teacherSearchQuery.trim();
@@ -177,10 +179,12 @@ export const TeacherAttendanceView: React.FC = () => {
     });
   }, [branchTeachers, teacherSearchQuery, teacherGroupsTodayMap]);
 
-  // Form entries map
   const [entries, setEntries] = useState<Record<string, TeacherEntryState>>({});
+  const branchTeacherIdsKey = useMemo(
+    () => branchTeachers.map(t => t.id).join(','),
+    [branchTeachers]
+  );
 
-  // مزامنة القيم عند تغيير التاريخ أو الفرع أو السجلات المحفوظة وسحب مواعيد الحلقات تلقائياً
   useEffect(() => {
     const map: Record<string, TeacherEntryState> = {};
     for (let i = 0; i < branchTeachers.length; i++) {
@@ -206,9 +210,8 @@ export const TeacherAttendanceView: React.FC = () => {
     }
     setEntries(map);
     setSaveNotice(null);
-  }, [selectedDate, branchTeachers, attendanceForDateMap, getDefaultTimesForTeacher]);
+  }, [selectedDate, branchTeacherIdsKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Update single field
   const updateTeacherEntry = (teacherId: string, updates: Partial<TeacherEntryState>) => {
     setEntries(prev => {
       const defaults = getDefaultTimesForTeacher(teacherId);
@@ -225,7 +228,6 @@ export const TeacherAttendanceView: React.FC = () => {
     });
   };
 
-  // Save all teachers attendance for current date
   const handleSaveAll = async () => {
     if (branchTeachers.length === 0 || isSaving) return;
     setIsSaving(true);
@@ -241,7 +243,7 @@ export const TeacherAttendanceView: React.FC = () => {
           };
           return Promise.resolve(
             saveTeacherAttendance({
-              branchId: t.branchId,
+              branchId: t.branchId || (selectedBranchId !== 'all' ? selectedBranchId : 'b1'),
               teacherId: t.id,
               date: selectedDate,
               status: entry.status,
@@ -266,8 +268,6 @@ export const TeacherAttendanceView: React.FC = () => {
 
   return (
     <div className="space-y-4 sm:space-y-6 w-full max-w-full overflow-x-clip">
-      
-      {/* Top Header Card */}
       <div className="bg-[#FFFFFF] p-4 sm:p-5 rounded-2xl border border-[#E8DCCF] shadow-2xs space-y-4">
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 sm:gap-4 border-b border-[#E8DCCF] pb-4">
           <div>
@@ -290,7 +290,6 @@ export const TeacherAttendanceView: React.FC = () => {
           </div>
         </div>
 
-        {/* Date & Source selectors */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
           <div>
             <label className="block text-xs font-bold text-[#4A2F18] mb-1">
@@ -326,7 +325,6 @@ export const TeacherAttendanceView: React.FC = () => {
         </div>
       )}
 
-      {/* Teachers Attendance Input Grid */}
       <div className="bg-[#FFFFFF] rounded-2xl border border-[#E8DCCF] overflow-visible shadow-2xs">
         <div className="p-4 bg-[#F6EEE4] border-b border-[#E8DCCF] rounded-t-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
@@ -422,8 +420,6 @@ export const TeacherAttendanceView: React.FC = () => {
 
               return (
                 <div key={teacher.id} className="p-4 flex flex-col xl:flex-row xl:items-center justify-between gap-3.5 hover:bg-[#FDFBF9] transition">
-                  
-                  {/* Teacher Info */}
                   <div className="flex items-start sm:items-center gap-3 min-w-0">
                     <span className="w-6 h-6 rounded-full bg-[#F6EEE4] text-[#4A2F18] font-bold text-[11px] flex items-center justify-center shrink-0 tabular-nums mt-0.5 sm:mt-0">
                       {rank}
@@ -447,10 +443,7 @@ export const TeacherAttendanceView: React.FC = () => {
                     </div>
                   </div>
 
-                  {/* Status & Timing Inputs */}
                   <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-3">
-                    
-                    {/* Status Toggle */}
                     <div className="grid grid-cols-3 sm:flex items-center gap-1 bg-[#F6EEE4] p-1 rounded-xl border border-[#E8DCCF]/60">
                       <button
                         type="button"
@@ -481,7 +474,6 @@ export const TeacherAttendanceView: React.FC = () => {
                       </button>
                     </div>
 
-                    {/* 12-Hour Time Pickers */}
                     {entry.status === 'present' && (
                       <div className="space-y-1">
                         <div className="grid grid-cols-2 sm:flex items-center gap-2 sm:gap-3 text-xs">
@@ -520,7 +512,6 @@ export const TeacherAttendanceView: React.FC = () => {
                       </div>
                     )}
 
-                    {/* Excuse Reason Input */}
                     {entry.status === 'excused' && (
                       <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 bg-amber-50 p-2.5 rounded-xl border border-amber-200">
                         <span className="text-[11px] font-bold text-amber-900 whitespace-nowrap">سبب العذر:</span>
@@ -545,16 +536,13 @@ export const TeacherAttendanceView: React.FC = () => {
                         </div>
                       </div>
                     )}
-
                   </div>
-
                 </div>
               );
             })
           )}
         </div>
       </div>
-
     </div>
   );
 };
