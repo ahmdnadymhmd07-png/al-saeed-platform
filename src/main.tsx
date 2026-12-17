@@ -13,14 +13,22 @@ if (import.meta.env.PROD && 'serviceWorker' in navigator) {
     navigator.serviceWorker
       .register('/sw.js')
       .then((reg) => {
-        if (import.meta.env.DEV) {
-          console.log('Al-Saeed SW active:', reg.scope);
-        }
+        reg.addEventListener('updatefound', () => {
+          const installingWorker = reg.installing;
+          if (!installingWorker) return;
+
+          installingWorker.addEventListener('statechange', () => {
+            if (
+              installingWorker.state === 'installed' &&
+              navigator.serviceWorker.controller
+            ) {
+              window.dispatchEvent(new CustomEvent('alsaeed-sw-update-available'));
+            }
+          });
+        });
       })
-      .catch((err) => {
-        if (import.meta.env.DEV) {
-          console.error('SW registration failed:', err);
-        }
+      .catch(() => {
+        // تجاهل خطأ التسجيل في حال عدم دعم المتصفح أو حظر Service Worker
       });
   });
 }
